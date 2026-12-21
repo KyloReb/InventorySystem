@@ -1,8 +1,9 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Data;
+using AntdUI;
 using System.Windows.Forms;
-using System.Data.SqlClient;
-using System.Configuration;
+using Microsoft.Data.SqlClient;
 using System.Drawing;
 using System.ComponentModel;
 using System.IO;
@@ -29,17 +30,745 @@ namespace InventorySystem
         private bool isGuestUser = false;
         private bool isSearchActive = false;
 
+        public event Action LogoutRequested;
+
+        private static string SearchPlaceholder => AppSettings.Get("SearchPlaceholder", "Search...");
+
         private DataGridViewEditService editService;
+        private readonly BindingSource gridBindingSource = new BindingSource();
+        private Timer searchDebounceTimer;
+        private System.Windows.Forms.TableLayoutPanel modernHeader;
+        private AntdUI.Input modernSearch;
+        private AntdUI.Segmented tableSwitch;
+        private bool switchingTable;
+        private AntdUI.Button editButton;
+        private AntdUI.Button moreButton;
+        private AntdUI.Button addButton;
+        private AntdUI.Button backupButton;
+        private AntdUI.Button restoreButton;
+        private BackupService backupService;
+        private System.Windows.Forms.Panel actionsPanel;
+        private string roleHint = string.Empty;
+        private int pageSize;
+        private int currentPage = 1;
+        private int pageCount = 1;
+        private System.Windows.Forms.FlowLayoutPanel pagerPanel;
+        private AntdUI.Button firstPageButton;
+        private AntdUI.Button prevPageButton;
+        private AntdUI.Button nextPageButton;
+        private AntdUI.Button lastPageButton;
+        private System.Windows.Forms.Label pagerLabel;
+        private DashboardService dashboardService;
+        private System.Windows.Forms.Panel dashboardPanel;
+        private readonly System.Windows.Forms.Label[] kpiLabels = new System.Windows.Forms.Label[4];
+        private readonly System.Windows.Forms.Label[] kpiValues = new System.Windows.Forms.Label[4];
+        private readonly ToolTip buttonToolTip = new ToolTip();
+        private System.Windows.Forms.Label emptyStateLabel;
 
         public ViewFrm()
         {
             InitializeComponent();
+            searchToolStripTextBox.Text = SearchPlaceholder;
+            searchToolStripTextBox.ForeColor = Color.Gray;
+            searchDebounceTimer = new Timer { Interval = 200 };
+            searchDebounceTimer.Tick += SearchDebounceTimer_Tick;
+            pageSize = AppSettings.GridPageSize;
+            backupService = new BackupService();
+            BuildModernShell();
+            BuildPagerPanel();
+            BuildAddBar();
+            dashboardService = new DashboardService();
             InitializeServices();
             SetupProgressBar();
             CheckUserPermissions();
             InitializeEditService();
             InitializePrintExportService();
             UpdateMenuVisibility();
+            dataGridView1.CellValueChanged += (s, e) => UpdateFormTitle();
+            dataGridView1.RowsAdded += (s, e) => UpdateFormTitle();
+            dataGridView1.RowsRemoved += (s, e) => UpdateFormTitle();
+            modernHeader.MouseDown += (s, e) => actionsPanel.Visible = false;
+            dashboardPanel.MouseDown += (s, e) => actionsPanel.Visible = false;
+            dataGridView1.MouseDown += (s, e) => actionsPanel.Visible = false;
+            statusStrip1.MouseDown += (s, e) => actionsPanel.Visible = false;
+            Resize += (s, e) =>
+            {
+                if (emptyStateLabel != null && emptyStateLabel.Visible)
+                {
+                    UpdateEmptyState();
+                }
+
+                PositionAddButton();
+            };
+            Shown += (s, e) => PositionAddButton();
+
+            emptyStateLabel = new System.Windows.Forms.Label
+            {
+                Text = "No records match this search.\nClear the search to see all items.",
+                TextAlign = ContentAlignment.MiddleCenter,
+                BackColor = Color.White,
+                ForeColor = Color.FromArgb(109, 119, 139),
+                Font = new Font("Segoe UI", 11F),
+                Size = new Size(360, 80),
+                Visible = false
+            };
+            Controls.Add(emptyStateLabel);
+            emptyStateLabel.BringToFront();
+        }
+
+        protected override bool ProcessCmdKey(ref System.Windows.Forms.Message msg, Keys keyData)
+        {
+            if (keyData == Keys.Escape && actionsPanel.Visible)
+            {
+                actionsPanel.Visible = false;
+                return true;
+            }
+
+            if (keyData == Keys.F5)
+            {
+                refreshToolStripMenuItem_Click(this, EventArgs.Empty);
+                return true;
+            }
+
+            if (keyData == (Keys.Control | Keys.F))
+            {
+                modernSearch.Focus();
+                return true;
+            }
+
+            if (keyData == (Keys.Control | Keys.E) && isAdminUser)
+            {
+                ModernEditButton_Click(this, EventArgs.Empty);
+                return true;
+            }
+
+            if (keyData == (Keys.Control | Keys.D1))
+            {
+                tableSwitch.SelectIndex = 0;
+                return true;
+            }
+
+            if (keyData == (Keys.Control | Keys.D2))
+            {
+                tableSwitch.SelectIndex = 1;
+                return true;
+            }
+
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        private void BuildModernShell()
+        {
+            menuStrip1.Visible = false;
+            searchToolStripTextBox.TextChanged -= searchToolStripTextBox_TextChanged;
+            searchToolStripTextBox.KeyDown -= searchToolStripTextBox_KeyDown;
+            searchToolStripTextBox.Enter -= searchToolStripTextBox_Enter;
+            searchToolStripTextBox.Leave -= searchToolStripTextBox_Leave;
+
+            modernHeader = new System.Windows.Forms.TableLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                Height = 52,
+                ColumnCount = 4,
+                RowCount = 1,
+                BackColor = Color.FromArgb(247, 249, 252),
+                Padding = new Padding(10, 8, 10, 8),
+                Margin = Padding.Empty
+            };
+
+            modernHeader.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            modernHeader.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            modernHeader.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            modernHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            modernHeader.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+            moreButton = new AntdUI.Button
+            {
+                Text = "Menu",
+                Size = new Size(80, 36),
+                Margin = new Padding(0, 0, 6, 0)
+            };
+            moreButton.Click += MoreButton_Click;
+
+            tableSwitch = new AntdUI.Segmented
+            {
+                Size = new Size(140, 36),
+                Full = true,
+                Margin = new Padding(0, 0, 6, 0)
+            };
+            tableSwitch.Items.Add(new AntdUI.SegmentedItem { Text = "Supplies" });
+            tableSwitch.Items.Add(new AntdUI.SegmentedItem { Text = "Assets" });
+            tableSwitch.SelectIndexChanged += TableSwitch_SelectIndexChanged;
+            switchingTable = true;
+            tableSwitch.SelectIndex = 0;
+            switchingTable = false;
+
+            modernSearch = new AntdUI.Input
+            {
+                Size = new Size(240, 36),
+                Margin = new Padding(0, 0, 6, 0),
+                PlaceholderText = "Search all columns...",
+                AllowClear = true
+            };
+            modernSearch.TextChanged += ModernSearch_TextChanged;
+            modernSearch.KeyDown += ModernSearch_KeyDown;
+
+            editButton = new AntdUI.Button
+            {
+                Text = "Edit",
+                Size = new Size(80, 36),
+                Margin = new Padding(0, 0, 6, 0)
+            };
+            editButton.Click += ModernEditButton_Click;
+
+            actionsPanel = new System.Windows.Forms.Panel
+            {
+                Visible = false,
+                BackColor = Color.White,
+                BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle,
+                Size = new Size(200, 386)
+            };
+            AddActionButton("Refresh", 8, () => refreshToolStripMenuItem_Click(this, EventArgs.Empty));
+            AddActionButton("Export to Excel", 50, () => saveAsToolStripMenuItem.DropDownItems[0].PerformClick());
+            AddActionButton("Print", 92, () => printToolStripMenuItem.DropDownItems[1].PerformClick());
+            AddActionButton("Change Password", 134, () => changePasswordToolStripMenuItem_Click(this, EventArgs.Empty));
+            AddActionButton("Logout", 176, () => logoutToolStripMenuItem_Click(this, EventArgs.Empty));
+            AddActionButton("Exit", 218, () => exitToolStripMenuItem_Click(this, EventArgs.Empty));
+            AddActionButton("Help", 260, ShowHelp);
+            backupButton = AddActionButton("Backup", 302, BackupButton_Click);
+            restoreButton = AddActionButton("Restore", 344, RestoreButton_Click);
+
+            modernSearch.Dock = DockStyle.Fill;
+            modernHeader.Controls.Add(moreButton, 0, 0);
+            modernHeader.Controls.Add(tableSwitch, 1, 0);
+            modernHeader.Controls.Add(editButton, 2, 0);
+            modernHeader.Controls.Add(modernSearch, 3, 0);
+
+            buttonToolTip.SetToolTip(modernSearch, "Search all columns (Ctrl+F; Esc clears)");
+            buttonToolTip.SetToolTip(moreButton, "Actions menu (F5 refresh, Ctrl+E edit)");
+            buttonToolTip.SetToolTip(tableSwitch, "Switch table (Ctrl+1 / Ctrl+2)");
+
+            Controls.Add(modernHeader);
+            Controls.Add(actionsPanel);
+            BuildDashboardPanel();
+        }
+
+        private AntdUI.Button AddActionButton(string text, int top, Action action)
+        {
+            var button = new AntdUI.Button
+            {
+                Text = text,
+                Location = new Point(8, top),
+                Size = new Size(182, 34)
+            };
+            button.Click += (s, e) =>
+            {
+                action();
+                actionsPanel.Visible = false;
+            };
+
+            actionsPanel.Controls.Add(button);
+            return button;
+        }
+
+        private void BuildDashboardPanel()
+        {
+            dashboardPanel = new System.Windows.Forms.Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 120,
+                BackColor = Color.FromArgb(247, 249, 252),
+                Padding = new Padding(10, 8, 10, 8)
+            };
+
+            var kpiHost = new System.Windows.Forms.TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 4,
+                RowCount = 1,
+                BackColor = Color.Transparent,
+                Margin = Padding.Empty
+            };
+
+            for (int column = 0; column < kpiLabels.Length; column++)
+            {
+                kpiHost.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25F));
+            }
+
+            kpiHost.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+            for (int index = 0; index < kpiLabels.Length; index++)
+            {
+                var card = new System.Windows.Forms.Panel
+                {
+                    Dock = DockStyle.Fill,
+                    BackColor = Color.White,
+                    Margin = new Padding(6, 4, 6, 4)
+                };
+
+                kpiLabels[index] = new System.Windows.Forms.Label
+                {
+                    Dock = DockStyle.Top,
+                    Height = 30,
+                    TextAlign = ContentAlignment.MiddleLeft,
+                    Padding = new Padding(10, 0, 4, 0),
+                    Font = new Font("Segoe UI", 8.5F),
+                    ForeColor = Color.FromArgb(109, 119, 139)
+                };
+
+                kpiValues[index] = new System.Windows.Forms.Label
+                {
+                    Dock = DockStyle.Fill,
+                    TextAlign = ContentAlignment.MiddleLeft,
+                    Padding = new Padding(10, 0, 4, 0),
+                    Font = new Font("Segoe UI", 18F, FontStyle.Bold),
+                    ForeColor = Color.FromArgb(22, 119, 255)
+                };
+
+                card.Controls.Add(kpiValues[index]);
+                card.Controls.Add(kpiLabels[index]);
+                kpiHost.Controls.Add(card, index, 0);
+            }
+
+            dashboardPanel.Controls.Add(kpiHost);
+            Controls.Add(dashboardPanel);
+            Controls.SetChildIndex(modernHeader, Controls.Count - 1);
+        }
+
+        private void BuildAddBar()
+        {
+            addButton = new AntdUI.Button
+            {
+                Text = string.Empty,
+                Size = new Size(48, 48),
+                Shape = AntdUI.TShape.Circle,
+                Type = AntdUI.TTypeMini.Primary,
+                IconSvg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12 5v14M5 12h14' fill='none' stroke='white' stroke-width='2.5' stroke-linecap='round'/></svg>",
+                IconRatio = 0.55F,
+                Visible = isAdminUser
+            };
+            addButton.Click += AddButton_Click;
+            Controls.Add(addButton);
+            buttonToolTip.SetToolTip(addButton, "Add record (admin only)");
+        }
+
+        private void PositionAddButton()
+        {
+            if (addButton == null)
+            {
+                return;
+            }
+
+            int x = dataGridView1.Right - addButton.Width - 16;
+            int y = dataGridView1.Bottom - addButton.Height - 16;
+            addButton.Location = new Point(Math.Max(0, x), Math.Max(0, y));
+            addButton.BringToFront();
+        }
+
+        private void AddButton_Click(object sender, EventArgs e)
+        {
+            if (!isAdminUser || dataTable == null)
+            {
+                return;
+            }
+
+            using (var dialog = new RecordDialogFrm(dataTable.Clone(), currentTable))
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK)
+                {
+                    return;
+                }
+
+                if (!editService.AddRecord(dialog.Values, currentTable))
+                {
+                    return;
+                }
+
+                if (!SaveChangesToDatabase())
+                {
+                    DiscardChanges();
+                    return;
+                }
+
+                if (currentTable == "Supplies")
+                {
+                    LoadSuppliesData();
+                }
+                else
+                {
+                    LoadAssetsData();
+                }
+
+                ShowCompletedState("Record added successfully", 100);
+            }
+        }
+
+        private void BuildPagerPanel()
+        {
+            pagerPanel = new System.Windows.Forms.FlowLayoutPanel
+            {
+                Dock = DockStyle.Bottom,
+                Height = 44,
+                Visible = false,
+                WrapContents = false,
+                FlowDirection = System.Windows.Forms.FlowDirection.LeftToRight,
+                BackColor = Color.FromArgb(247, 249, 252),
+                Padding = new Padding(12, 6, 12, 6)
+            };
+
+            firstPageButton = new AntdUI.Button { Text = "First", Size = new Size(70, 28), Margin = new Padding(0, 0, 6, 0) };
+            firstPageButton.Click += (s, e) => { currentPage = 1; ApplyPagination(); };
+
+            prevPageButton = new AntdUI.Button { Text = "Prev", Size = new Size(70, 28), Margin = new Padding(0, 0, 6, 0) };
+            prevPageButton.Click += (s, e) => { currentPage = Math.Max(1, currentPage - 1); ApplyPagination(); };
+
+            nextPageButton = new AntdUI.Button { Text = "Next", Size = new Size(70, 28), Margin = new Padding(0, 0, 6, 0) };
+            nextPageButton.Click += (s, e) => { currentPage = Math.Min(pageCount, currentPage + 1); ApplyPagination(); };
+
+            lastPageButton = new AntdUI.Button { Text = "Last", Size = new Size(70, 28), Margin = new Padding(0, 0, 6, 0) };
+            lastPageButton.Click += (s, e) => { currentPage = pageCount; ApplyPagination(); };
+
+            pagerLabel = new System.Windows.Forms.Label
+            {
+                AutoSize = true,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Padding = new Padding(8, 7, 0, 0),
+                ForeColor = Color.FromArgb(51, 65, 85)
+            };
+
+            pagerPanel.Controls.AddRange(new Control[]
+            {
+                firstPageButton,
+                prevPageButton,
+                nextPageButton,
+                lastPageButton,
+                pagerLabel
+            });
+
+            Controls.Add(pagerPanel);
+            Controls.SetChildIndex(statusStrip1, Controls.Count - 1);
+        }
+
+        private void ConfigureAuditColumns()
+        {
+            string addedColumn = AppSettings.AuditDateAddedColumn;
+            string editedColumn = AppSettings.AuditLastEditedColumn;
+            string format = AppSettings.AuditDateTimeFormat;
+
+            foreach (DataGridViewColumn column in dataGridView1.Columns)
+            {
+                if (string.Equals(column.Name, addedColumn, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(column.Name, editedColumn, StringComparison.OrdinalIgnoreCase))
+                {
+                    column.ReadOnly = true;
+                    column.DefaultCellStyle.Format = format;
+                }
+            }
+        }
+
+        private void ResetPagination()
+        {
+            currentPage = 1;
+            ApplyPagination();
+        }
+
+        private void ApplyPagination()
+        {
+            if (gridBindingSource == null || pagerPanel == null)
+            {
+                return;
+            }
+
+            int total = gridBindingSource.Count;
+            pageCount = Math.Max(1, (total + pageSize - 1) / pageSize);
+            currentPage = Math.Min(Math.Max(currentPage, 1), pageCount);
+
+            bool pagingDisabled = editService != null && editService.IsEditMode;
+            int first = (currentPage - 1) * pageSize;
+            int last = Math.Min(first + pageSize, total);
+
+            for (int index = 0; index < dataGridView1.Rows.Count; index++)
+            {
+                DataGridViewRow row = dataGridView1.Rows[index];
+                if (row.IsNewRow)
+                {
+                    row.Visible = true;
+                    continue;
+                }
+
+                row.Visible = pagingDisabled || (index >= first && index < last);
+            }
+
+            pagerLabel.Text = $"Page {currentPage} of {pageCount} · {total} records";
+            firstPageButton.Enabled = prevPageButton.Enabled = currentPage > 1;
+            nextPageButton.Enabled = lastPageButton.Enabled = currentPage < pageCount;
+            pagerPanel.Visible = !pagingDisabled && pageCount > 1;
+        }
+
+        private void UpdateEmptyState()
+        {
+            if (emptyStateLabel == null)
+            {
+                return;
+            }
+
+            bool empty = gridBindingSource.Count == 0;
+            emptyStateLabel.Visible = empty;
+            if (empty)
+            {
+                emptyStateLabel.Location = new Point(
+                    Math.Max(0, (ClientSize.Width - emptyStateLabel.Width) / 2),
+                    Math.Max(0, (ClientSize.Height - emptyStateLabel.Height) / 2));
+            }
+        }
+
+        private void UpdateDashboard()
+        {
+            if (dashboardService == null || originalDataTable == null)
+            {
+                return;
+            }
+
+            DashboardData data = dashboardService.Build(originalDataTable, currentTable);
+            string[] labels = { data.Metric1Label, data.Metric2Label, data.Metric3Label, data.Metric4Label };
+            string[] values = { data.Metric1Value, data.Metric2Value, data.Metric3Value, data.Metric4Value };
+
+            for (int index = 0; index < kpiLabels.Length; index++)
+            {
+                kpiLabels[index].Text = labels[index];
+                kpiValues[index].Text = values[index];
+            }
+
+        }
+
+        private void ModernSearch_TextChanged(object sender, EventArgs e)
+        {
+            searchToolStripTextBox.Text = modernSearch.Text;
+            searchToolStripTextBox_TextChanged(sender, e);
+        }
+
+        private void ModernSearch_KeyDown(object sender, KeyEventArgs e)
+        {
+            searchToolStripTextBox.Text = modernSearch.Text;
+            searchToolStripTextBox_KeyDown(sender, e);
+        }
+
+        private void MoreButton_Click(object sender, EventArgs e)
+        {
+            actionsPanel.Visible = !actionsPanel.Visible;
+            if (actionsPanel.Visible)
+            {
+                int left = Math.Max(0, Math.Min(moreButton.Left, ClientSize.Width - actionsPanel.Width - 8));
+                actionsPanel.Location = new Point(left, modernHeader.Height + 6);
+                actionsPanel.BringToFront();
+            }
+        }
+
+        private void ShowHelp()
+        {
+            MessageBox.Show(this,
+                "Keyboard shortcuts:\n" +
+                "F5 — Refresh\n" +
+                "Ctrl+F — Search\n" +
+                "Ctrl+E — Toggle edit mode\n" +
+                "Ctrl+1 / Ctrl+2 — Supplies / Assets\n" +
+                "Esc — Clear search or close the Menu panel\n\n" +
+                "Editing requires an Administrator role.",
+                "Help",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+        }
+
+        private void BackupButton_Click()
+        {
+            if (!isAdminUser)
+            {
+                return;
+            }
+
+            string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "InventorySystemBackups");
+            using (var dialog = new SaveFileDialog
+            {
+                Filter = "Zip file (*.zip)|*.zip",
+                FileName = "Inventory_" + DateTime.Now.ToString("yyyyMMdd_HHmm") + ".zip",
+                InitialDirectory = folder
+            })
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK)
+                {
+                    return;
+                }
+
+                try
+                {
+                    string path = backupService.Backup(Path.GetDirectoryName(dialog.FileName));
+                    ShowCompletedState("Backup created", 100);
+                    MessageBox.Show(this,
+                        "Backup saved to:\n" + path + "\n\nKeep this file secure: it contains user passwords.",
+                        "Backup complete",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+                }
+                catch (Exception ex)
+                {
+                    ShowUserError("Backup Error", "The backup could not be created",
+                        "Check the destination folder and database connection.", ex);
+                }
+            }
+        }
+
+        private void RestoreButton_Click()
+        {
+            if (!isAdminUser)
+            {
+                return;
+            }
+
+            DialogResult confirm = MessageBox.Show(this,
+                "Restoring replaces the current database. A backup will be created first.\n\nContinue?",
+                "Restore database",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning);
+            if (confirm != DialogResult.Yes)
+            {
+                return;
+            }
+
+            using (var dialog = new OpenFileDialog
+            {
+                Filter = "Inventory backup (*.zip;*.bak)|*.zip;*.bak",
+                InitialDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "InventorySystemBackups")
+            })
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK)
+                {
+                    return;
+                }
+
+                try
+                {
+                    string preBackup = backupService.Backup(
+                        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "InventorySystemBackups"));
+                    backupService.Restore(dialog.FileName);
+
+                    if (currentTable == "Supplies")
+                    {
+                        LoadSuppliesData();
+                    }
+                    else
+                    {
+                        LoadAssetsData();
+                    }
+
+                    ShowCompletedState("Restore complete", 100);
+                    MessageBox.Show(this,
+                        "Restore complete.\nA backup of the previous database was saved to:\n" + preBackup,
+                        "Restore complete",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+                }
+                catch (Exception ex)
+                {
+                    ShowUserError("Restore Error", "The database could not be restored",
+                        "Check that the backup file is valid and no other user is connected.", ex);
+                }
+            }
+        }
+
+        private void TableSwitch_SelectIndexChanged(object sender, AntdUI.IntEventArgs e)
+        {
+            _ = sender;
+            int index = e.Value;
+
+            if (switchingTable)
+            {
+                return;
+            }
+
+            if (editService != null && editService.CheckForUnsavedChanges())
+            {
+                SyncTableSwitch();
+                return;
+            }
+
+            switchingTable = true;
+            try
+            {
+                if (index == 0)
+                {
+                    displaySuppliesTableToolStripMenuItem_Click(this, EventArgs.Empty);
+                }
+                else
+                {
+                    displayAssetsTableToolStripMenuItem_Click(this, EventArgs.Empty);
+                }
+            }
+            finally
+            {
+                switchingTable = false;
+            }
+        }
+
+        private void SyncTableSwitch()
+        {
+            if (tableSwitch == null || switchingTable)
+            {
+                return;
+            }
+
+            int index = string.Equals(currentTable, "Assets", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+            if (tableSwitch.SelectIndex == index)
+            {
+                return;
+            }
+
+            switchingTable = true;
+            tableSwitch.SelectIndex = index;
+            switchingTable = false;
+        }
+
+        private void ModernEditButton_Click(object sender, EventArgs e)
+        {
+            if (editService != null && editService.IsEditMode)
+            {
+                FinishEditMode();
+                return;
+            }
+
+            ClearSearch();
+            EnableEditMode();
+        }
+
+        private void FinishEditMode()
+        {
+            if (editService.HasUnsavedChanges())
+            {
+                DialogResult result = MessageBox.Show(
+                    "You have unsaved changes. Save them before finishing?",
+                    "Unsaved Changes",
+                    MessageBoxButtons.YesNoCancel,
+                    MessageBoxIcon.Question);
+
+                if (result == DialogResult.Cancel)
+                {
+                    return;
+                }
+
+                if (result == DialogResult.Yes)
+                {
+                    if (!SaveChangesToDatabase())
+                    {
+                        return;
+                    }
+                }
+                else
+                {
+                    DiscardChanges();
+                }
+            }
+
+            DisableEditMode();
+            UpdateFormTitle();
         }
 
         private void InitializeServices()
@@ -136,7 +865,6 @@ namespace InventorySystem
             editService = new DataGridViewEditService(dataGridView1, databaseService, loggingService, isAdminUser);
             editService.OnStatusUpdate += HandleServiceStatusUpdate;
             editService.OnError += HandleServiceError;
-            editService.OnLogMessage += HandleServiceLogMessage;
         }
 
         private void InitializePrintExportService()
@@ -144,7 +872,7 @@ namespace InventorySystem
             try
             {
                 printExportService = new PrintExportService(dataGridView1, loggingService);
-                printExportService.SetTitle($"{currentTable} Inventory Report");
+                printExportService.SetTitle(AppSettings.ReportTitle(currentTable));
                 SetupPrintMenu();
                 SetupSaveAsMenu();
             }
@@ -231,9 +959,8 @@ namespace InventorySystem
             }
             catch (Exception ex)
             {
-                LogMessage("ERROR", $"Print preview error: {ex.Message}");
-                MessageBox.Show($"Print preview error: {ex.Message}", "Print Error",
-                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                ShowUserError("Print Error", "Print preview could not be opened",
+                    "Check the printer configuration and try again.", ex);
             }
         }
 
@@ -253,9 +980,8 @@ namespace InventorySystem
             }
             catch (Exception ex)
             {
-                LogMessage("ERROR", $"Print error: {ex.Message}");
-                MessageBox.Show($"Print error: {ex.Message}", "Print Error",
-                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                ShowUserError("Print Error", "The report could not be printed",
+                    "Check the printer configuration and try again.", ex);
             }
         }
 
@@ -267,9 +993,8 @@ namespace InventorySystem
             }
             catch (Exception ex)
             {
-                LogMessage("ERROR", $"Page setup error: {ex.Message}");
-                MessageBox.Show($"Page setup error: {ex.Message}", "Page Setup Error",
-                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                ShowUserError("Page Setup Error", "Page setup could not be opened",
+                    "Check the printer configuration and try again.", ex);
             }
         }
 
@@ -287,7 +1012,7 @@ namespace InventorySystem
                 using (SaveFileDialog saveDialog = new SaveFileDialog())
                 {
                     saveDialog.Filter = "Excel Workbook (*.xlsx)|*.xlsx";
-                    saveDialog.FileName = $"{currentTable}_Inventory_{DateTime.Now:yyyyMMdd}";
+                    saveDialog.FileName = string.Format(AppSettings.Get("ExportFileNameFormat", "{0}_Inventory_{1}"), currentTable, DateTime.Now.ToString("yyyyMMdd"));
                     saveDialog.Title = "Export to Excel";
 
                     if (saveDialog.ShowDialog() == DialogResult.OK)
@@ -300,10 +1025,9 @@ namespace InventorySystem
             }
             catch (Exception ex)
             {
-                LogMessage("ERROR", $"Excel export error: {ex.Message}");
                 ShowErrorState("Excel export failed");
-                MessageBox.Show($"Excel export error: {ex.Message}", "Export Error",
-                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                ShowUserError("Export Error", "The Excel file could not be created",
+                    "Choose a different folder or close the file if it is open.", ex);
             }
         }
 
@@ -321,7 +1045,7 @@ namespace InventorySystem
                 using (SaveFileDialog saveDialog = new SaveFileDialog())
                 {
                     saveDialog.Filter = "CSV File (*.csv)|*.csv";
-                    saveDialog.FileName = $"{currentTable}_Inventory_{DateTime.Now:yyyyMMdd}";
+                    saveDialog.FileName = string.Format(AppSettings.Get("ExportFileNameFormat", "{0}_Inventory_{1}"), currentTable, DateTime.Now.ToString("yyyyMMdd"));
                     saveDialog.Title = "Export to CSV";
 
                     if (saveDialog.ShowDialog() == DialogResult.OK)
@@ -334,10 +1058,9 @@ namespace InventorySystem
             }
             catch (Exception ex)
             {
-                LogMessage("ERROR", $"CSV export error: {ex.Message}");
                 ShowErrorState("CSV export failed");
-                MessageBox.Show($"CSV export error: {ex.Message}", "Export Error",
-                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                ShowUserError("Export Error", "The CSV file could not be created",
+                    "Choose a different folder or close the file if it is open.", ex);
             }
         }
 
@@ -355,7 +1078,7 @@ namespace InventorySystem
                 using (SaveFileDialog saveDialog = new SaveFileDialog())
                 {
                     saveDialog.Filter = "PDF Document (*.pdf)|*.pdf";
-                    saveDialog.FileName = $"{currentTable}_Inventory_{DateTime.Now:yyyyMMdd}";
+                    saveDialog.FileName = string.Format(AppSettings.Get("ExportFileNameFormat", "{0}_Inventory_{1}"), currentTable, DateTime.Now.ToString("yyyyMMdd"));
                     saveDialog.Title = "Export to PDF";
 
                     if (saveDialog.ShowDialog() == DialogResult.OK)
@@ -370,8 +1093,8 @@ namespace InventorySystem
             catch (Exception ex)
             {
                 ShowErrorState("PDF export failed");
-                MessageBox.Show($"PDF export error: {ex.Message}", "Export Error",
-                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                ShowUserError("Export Error", "The PDF file could not be created",
+                    "Choose a different folder or close the file if it is open.", ex);
             }
         }
 
@@ -389,7 +1112,7 @@ namespace InventorySystem
                 using (SaveFileDialog saveDialog = new SaveFileDialog())
                 {
                     saveDialog.Filter = filter;
-                    saveDialog.FileName = $"{currentTable}_Inventory_{DateTime.Now:yyyyMMdd}";
+                    saveDialog.FileName = string.Format(AppSettings.Get("ExportFileNameFormat", "{0}_Inventory_{1}"), currentTable, DateTime.Now.ToString("yyyyMMdd"));
                     saveDialog.Title = "Export to Image";
 
                     if (saveDialog.ShowDialog() == DialogResult.OK)
@@ -402,17 +1125,16 @@ namespace InventorySystem
             }
             catch (Exception ex)
             {
-                LogMessage("ERROR", $"Image export error: {ex.Message}");
                 ShowErrorState("Image export failed");
-                MessageBox.Show($"Image export error: {ex.Message}", "Export Error",
-                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                ShowUserError("Export Error", "The image file could not be created",
+                    "Choose a different folder or close the file if it is open.", ex);
             }
         }
 
         private void UpdatePrintTitle()
         {
             string searchSuffix = isSearchActive ? " (Filtered)" : "";
-            printExportService.SetTitle($"{currentTable} Inventory Report{searchSuffix}");
+            printExportService.SetTitle(AppSettings.ReportTitle(currentTable) + searchSuffix);
         }
 
         private void HandleServiceStatusUpdate(string message)
@@ -425,14 +1147,19 @@ namespace InventorySystem
             ShowErrorState(errorMessage);
         }
 
-        private void HandleServiceLogMessage(string logEntry)
-        {
-            System.Diagnostics.Debug.WriteLine($"Service Log: {logEntry}");
-        }
-
         private void LogMessage(string category, string message)
         {
             loggingService?.LogMessage(category, message);
+        }
+
+        private void ShowUserError(string title, string problem, string recovery, Exception ex)
+        {
+            LogMessage("ERROR", $"{problem}: {ex.Message}");
+            MessageBox.Show(this,
+                $"{problem}.\n\n{recovery}\n\nDetails were written to the log.",
+                title,
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
         }
 
         private void TestDatabaseConnectionDirect()
@@ -455,31 +1182,13 @@ namespace InventorySystem
             }
         }
 
-        private void TestDatabaseConnection()
-        {
-            try
-            {
-                if (dataLoadingService == null)
-                {
-                    throw new InvalidOperationException("Data loading service is not initialized");
-                }
-
-                dataLoadingService.TestDatabaseConnection();
-            }
-            catch (Exception ex)
-            {
-                LogMessage("ERROR", $"Database connection test failed: {ex.Message}");
-                throw new Exception($"Database connection test failed: {ex.Message}", ex);
-            }
-        }
-
         private void CheckUserPermissions()
         {
             string role = LoginFrm.CurrentRole;
             string username = LoginFrm.CurrentUsername;
-            isAdminUser = role.Equals("Admin", StringComparison.OrdinalIgnoreCase) ||
-                         role.Equals("Administrator", StringComparison.OrdinalIgnoreCase);
-            isGuestUser = role.Equals("Guest", StringComparison.OrdinalIgnoreCase);
+            string[] adminRoles = AppSettings.GetArray("AdminRoles", new[] { "Admin", "Administrator" });
+            isAdminUser = adminRoles.Any(adminRole => role.Equals(adminRole, StringComparison.OrdinalIgnoreCase));
+            isGuestUser = role.Equals(AppSettings.Get("GuestRole", "Guest"), StringComparison.OrdinalIgnoreCase);
 
             LogMessage("USER", $"User logged in: {username} (Role: {role}, IsAdmin: {isAdminUser}, IsGuest: {isGuestUser})");
         }
@@ -560,9 +1269,7 @@ namespace InventorySystem
 
             toolStripStatusLabel1.Text = message;
             toolStripProgressBar1.Value = Math.Min(progress, 100);
-            toolStripProgressBar1.Visible = true;
-            toolStripProgressBar1.Style = ProgressBarStyle.Continuous;
-            toolStripProgressBar1.ForeColor = Color.FromArgb(0, 200, 0);
+            toolStripProgressBar1.Visible = false;
 
             statusStrip1.Refresh();
             Application.DoEvents();
@@ -590,7 +1297,7 @@ namespace InventorySystem
 
         private void UpdateDateDisplay()
         {
-            dateLbl.Text = DateTime.Now.ToString("MM/dd/yyyy");
+            dateLbl.Text = "Date: " + DateTime.Now.ToString(AppSettings.Get("DateDisplayFormat", "MM/dd/yyyy"));
         }
 
         private void LoadUserInfo()
@@ -600,9 +1307,9 @@ namespace InventorySystem
             string username = LoginFrm.CurrentUsername;
             string role = LoginFrm.CurrentRole;
 
-            userToolStripMenuItem.Text = $"Welcome, {username}";
+            userToolStripMenuItem.Text = string.Format(AppSettings.Get("WelcomeFormat", "Welcome, {0}"), username);
 
-            bool isGuest = role == "Guest";
+            bool isGuest = role.Equals(AppSettings.Get("GuestRole", "Guest"), StringComparison.OrdinalIgnoreCase);
             if (editSuppliesToolStripMenuItem != null)
                 editSuppliesToolStripMenuItem.Enabled = !isGuest && isAdminUser;
             if (editAssetsToolStripMenuItem != null)
@@ -610,6 +1317,31 @@ namespace InventorySystem
             if (editAccountsToolStripMenuItem != null)
                 editAccountsToolStripMenuItem.Enabled = isAdminUser;
 
+            if (isGuest)
+            {
+                roleHint = "Read-only (Guest)";
+            }
+            else if (isAdminUser)
+            {
+                roleHint = "Administrator";
+            }
+            else
+            {
+                roleHint = role;
+            }
+
+            if (addButton != null)
+            {
+                addButton.Visible = isAdminUser;
+            }
+
+            if (backupButton != null)
+            {
+                backupButton.Visible = isAdminUser;
+                restoreButton.Visible = isAdminUser;
+            }
+
+            UpdateFormTitle();
             LogMessage("USER", $"User interface configured for {username} (Role: {role})");
         }
 
@@ -705,13 +1437,30 @@ namespace InventorySystem
 
                 editService.InitializeData(dataTable, dataAdapter);
 
+                gridBindingSource.Filter = string.Empty;
                 dataGridView1.DataSource = null;
                 dataGridView1.AutoGenerateColumns = true;
-                dataGridView1.DataSource = dataTable;
+                gridBindingSource.DataSource = dataTable;
+                dataGridView1.DataSource = gridBindingSource;
+                ConfigureAuditColumns();
                 dataGridView1.ReadOnly = true;
+                UpdateEmptyState();
+                ResetPagination();
+                dataGridView1.BackgroundColor = Color.White;
+                dataGridView1.GridColor = Color.FromArgb(235, 238, 243);
+                dataGridView1.BorderStyle = System.Windows.Forms.BorderStyle.None;
+                dataGridView1.EnableHeadersVisualStyles = false;
+                dataGridView1.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(247, 249, 252);
+                dataGridView1.ColumnHeadersDefaultCellStyle.ForeColor = Color.FromArgb(51, 65, 85);
+                dataGridView1.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
+                dataGridView1.DefaultCellStyle.Font = new Font("Segoe UI", 9F);
+                dataGridView1.DefaultCellStyle.ForeColor = Color.FromArgb(30, 41, 59);
+                dataGridView1.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(250, 251, 253);
 
                 currentTable = tableType;
+                SyncTableSwitch();
                 UpdatePrintTitle();
+                UpdateDashboard();
                 AdjustFormWidth();
 
                 string successMessage = $"{tableType} data loaded - {dataTable.Rows.Count} records";
@@ -719,9 +1468,9 @@ namespace InventorySystem
             }
             catch (Exception ex)
             {
-                string errorMessage = $"Error loading {tableType} data: {ex.Message}";
                 ShowErrorState($"Error loading {tableType} data");
-                MessageBox.Show(errorMessage, "Data Load Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                ShowUserError("Data Load Error", $"The {tableType} table could not be loaded",
+                    "Check the database connection and try Refresh.", ex);
             }
         }
 
@@ -736,7 +1485,8 @@ namespace InventorySystem
             }
 
             totalWidth += SystemInformation.VerticalScrollBarWidth + 20;
-            this.Width = Math.Max(totalWidth, 800);
+            int maxWidth = Screen.PrimaryScreen.WorkingArea.Width - 40;
+            this.Width = Math.Min(Math.Max(totalWidth, 800), maxWidth);
             CenterToScreen();
         }
 
@@ -763,14 +1513,60 @@ namespace InventorySystem
             deleteSelectedToolStripMenuItem.Enabled = isAdminUser && isEditMode;
             saveChangesToolStripMenuItem.Enabled = isAdminUser && isEditMode;
             cancelChangesToolStripMenuItem.Enabled = isAdminUser && isEditMode;
+            searchToolStripTextBox.Enabled = !isEditMode;
+            searchToolStripTextBox.ToolTipText = isEditMode
+                ? "Search is unavailable while editing. Save or cancel changes first."
+                : "Search all columns. Press Enter to search now, Esc to clear.";
+
+            if (modernSearch != null)
+            {
+                modernSearch.Enabled = !isEditMode;
+            }
+
+            if (editButton != null)
+            {
+                editButton.Text = isEditMode ? "Finish" : "Edit";
+                editButton.Enabled = isAdminUser;
+                string tip;
+                if (!isAdminUser)
+                {
+                    tip = "Administrator role required to edit data";
+                }
+                else if (isEditMode)
+                {
+                    tip = "Finish editing and choose whether to save changes";
+                }
+                else
+                {
+                    tip = "Enable edit mode";
+                }
+
+                buttonToolTip.SetToolTip(editButton, tip);
+            }
 
             editSuppliesToolStripMenuItem.Enabled = isAdminUser;
             editAssetsToolStripMenuItem.Enabled = isAdminUser;
             editAccountsToolStripMenuItem.Enabled = isAdminUser;
 
-            this.Text = isEditMode ?
-                $"Inventory Management System - EDIT MODE ({currentTable})" :
-                "Inventory Management System";
+            ApplyPagination();
+            UpdateFormTitle();
+        }
+
+        private void UpdateFormTitle()
+        {
+            string applicationName = AppSettings.Get("ApplicationName", "Inventory Management System");
+            string suffix = string.IsNullOrEmpty(roleHint) ? string.Empty : " — " + roleHint;
+            bool isEditMode = editService != null && editService.IsEditMode;
+            bool unsaved = editService != null && editService.HasUnsavedChanges();
+
+            if (unsaved)
+            {
+                suffix += " — Unsaved changes";
+            }
+
+            this.Text = isEditMode
+                ? $"{applicationName} - EDIT MODE ({currentTable}){suffix}"
+                : $"{applicationName}{suffix}";
         }
 
         private bool SaveChangesToDatabase()
@@ -795,61 +1591,80 @@ namespace InventorySystem
 
         private void PerformSearch(string searchText)
         {
-            if (dataLoadingService == null || originalDataTable == null ||
-                string.IsNullOrWhiteSpace(searchText) || searchText == "Search...")
+            if (originalDataTable == null)
             {
-                if (originalDataTable != null)
-                {
-                    dataTable.Clear();
-                    foreach (DataRow row in originalDataTable.Rows)
-                    {
-                        dataTable.ImportRow(row);
-                    }
-                    isSearchActive = false;
-                    toolStripStatusLabel1.Text = $"Displaying all {dataTable.Rows.Count} records";
-                    UpdatePrintTitle();
-                }
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(searchText) || searchText == SearchPlaceholder)
+            {
+                ShowAllRecords();
+                return;
+            }
+
+            if (editService != null && editService.IsEditMode)
+            {
                 return;
             }
 
             try
             {
-                DataTable filteredTable = dataLoadingService.PerformSearch(originalDataTable, searchText);
+                string escaped = searchText.Trim().Replace("'", "''").ToLowerInvariant();
+                var expressions = new List<string>();
 
-                dataTable.Clear();
-                foreach (DataRow row in filteredTable.Rows)
+                foreach (DataColumn column in originalDataTable.Columns)
                 {
-                    dataTable.ImportRow(row);
+                    string name = "[" + column.ColumnName.Replace("]", "]]") + "]";
+                    string value = column.DataType == typeof(string)
+                        ? name
+                        : $"Convert({name}, System.String)";
+                    expressions.Add($"{value} LIKE '%{escaped}%'");
                 }
 
+                if (expressions.Count == 0)
+                {
+                    return;
+                }
+
+                gridBindingSource.Filter = string.Join(" OR ", expressions);
                 isSearchActive = true;
-                toolStripStatusLabel1.Text = $"Found {dataTable.Rows.Count} records matching '{searchText}'";
+                toolStripStatusLabel1.Text = $"Found {gridBindingSource.Count} records matching '{searchText}'";
                 UpdatePrintTitle();
+                UpdateEmptyState();
+                ResetPagination();
+                LogMessage("SEARCH", $"Search performed: '{searchText}' - {gridBindingSource.Count} results found");
             }
             catch (Exception ex)
             {
-                LogMessage("ERROR", $"Search error: {ex.Message}");
-                MessageBox.Show($"Search error: {ex.Message}", "Search Error",
-                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                ShowUserError("Search Error", "The search could not be completed",
+                    "Try a shorter search term or refresh the table.", ex);
             }
+        }
+
+        private void ShowAllRecords()
+        {
+            gridBindingSource.Filter = string.Empty;
+            isSearchActive = false;
+            toolStripStatusLabel1.Text = $"Displaying all {gridBindingSource.Count} records";
+            UpdatePrintTitle();
+            UpdateEmptyState();
+            ResetPagination();
         }
 
         private void ClearSearch()
         {
-            searchToolStripTextBox.Text = "Search...";
+            searchDebounceTimer?.Stop();
+            if (modernSearch != null && modernSearch.Text.Length > 0)
+            {
+                modernSearch.Text = string.Empty;
+            }
+
+            searchToolStripTextBox.Text = SearchPlaceholder;
             searchToolStripTextBox.ForeColor = Color.Gray;
 
-            if (dataLoadingService != null && originalDataTable != null)
+            if (originalDataTable != null)
             {
-                DataTable clearedTable = dataLoadingService.ClearSearch(originalDataTable);
-                dataTable.Clear();
-                foreach (DataRow row in clearedTable.Rows)
-                {
-                    dataTable.ImportRow(row);
-                }
-                isSearchActive = false;
-                toolStripStatusLabel1.Text = $"Displaying all {dataTable.Rows.Count} records";
-                UpdatePrintTitle();
+                ShowAllRecords();
             }
         }
 
@@ -867,11 +1682,8 @@ namespace InventorySystem
             // Log user logout
             authService?.LogUserLogout(LoginFrm.CurrentUsername);
 
-            LoginFrm loginForm = new LoginFrm();
-            loginForm.StartPosition = FormStartPosition.CenterScreen;
-            loginForm.Show();
             LogMessage("USER", "User logged out successfully");
-            this.Close();
+            LogoutRequested?.Invoke();
         }
 
         private void exitToolStripMenuItem_Click(object sender, EventArgs e)
@@ -992,10 +1804,9 @@ namespace InventorySystem
             }
             catch (Exception ex)
             {
-                LogMessage("ERROR", $"Refresh failed: {ex.Message}");
-                ShowErrorState($"Refresh failed: {ex.Message}");
-                MessageBox.Show($"Refresh failed: {ex.Message}", "Refresh Error",
-                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                ShowErrorState("Refresh failed");
+                ShowUserError("Refresh Error", "The inventory could not be refreshed",
+                    "Check the database connection and try again.", ex);
             }
         }
 
@@ -1078,18 +1889,14 @@ namespace InventorySystem
 
         private void dataGridView1_CellContentClick(object sender, DataGridViewCellEventArgs e)
         {
+            // No cell-content buttons are used; edit actions come from the context menu.
         }
 
         private void dataGridView1_DataError(object sender, DataGridViewDataErrorEventArgs e)
         {
-            LogMessage("ERROR", $"DataGridView error: {e.Exception.Message}");
-            MessageBox.Show($"Data error: {e.Exception.Message}", "Data Error",
-                MessageBoxButtons.OK, MessageBoxIcon.Error);
+            ShowUserError("Data Error", "The value could not be saved in the grid",
+                "Check the value and try again; the details are in the log.", e.Exception);
             e.ThrowException = false;
-        }
-
-        private void dataGridView1_SelectionChanged(object sender, EventArgs e)
-        {
         }
 
         private void contextMenuStrip1_Opening(object sender, CancelEventArgs e)
@@ -1102,10 +1909,6 @@ namespace InventorySystem
         private void addNewToolStripMenuItem_Click(object sender, EventArgs e)
         {
             AddNewRecord();
-        }
-
-        private void editSelectedToolStripMenuItem_Click(object sender, EventArgs e)
-        {
         }
 
         private void deleteSelectedToolStripMenuItem_Click(object sender, EventArgs e)
@@ -1130,22 +1933,21 @@ namespace InventorySystem
 
         private void ViewFrm_FormClosing(object sender, FormClosingEventArgs e)
         {
-            if (e.CloseReason == CloseReason.UserClosing)
+            if (e.CloseReason == CloseReason.UserClosing && editService.CheckForUnsavedChanges())
             {
-                if (editService.CheckForUnsavedChanges())
-                {
-                    e.Cancel = true;
-                    return;
-                }
+                e.Cancel = true;
+                return;
             }
 
-            printExportService?.Dispose();
             LogMessage("SYSTEM", "Application closing");
+            databaseService?.Dispose();
+            printExportService?.Dispose();
+            loggingService?.Dispose();
         }
 
         private void searchToolStripTextBox_Enter(object sender, EventArgs e)
         {
-            if (searchToolStripTextBox.Text == "Search...")
+            if (searchToolStripTextBox.Text == SearchPlaceholder)
             {
                 searchToolStripTextBox.Text = "";
                 searchToolStripTextBox.ForeColor = Color.Black;
@@ -1156,7 +1958,7 @@ namespace InventorySystem
         {
             if (string.IsNullOrWhiteSpace(searchToolStripTextBox.Text))
             {
-                searchToolStripTextBox.Text = "Search...";
+                searchToolStripTextBox.Text = SearchPlaceholder;
                 searchToolStripTextBox.ForeColor = Color.Gray;
             }
         }
@@ -1165,6 +1967,7 @@ namespace InventorySystem
         {
             if (e.KeyCode == Keys.Enter)
             {
+                searchDebounceTimer?.Stop();
                 PerformSearch(searchToolStripTextBox.Text);
                 e.Handled = true;
                 e.SuppressKeyPress = true;
@@ -1179,10 +1982,33 @@ namespace InventorySystem
 
         private void searchToolStripTextBox_TextChanged(object sender, EventArgs e)
         {
-            if (searchToolStripTextBox.Text != "Search..." && !string.IsNullOrWhiteSpace(searchToolStripTextBox.Text))
+            if (searchDebounceTimer == null)
             {
-                PerformSearch(searchToolStripTextBox.Text);
+                return;
             }
+
+            searchDebounceTimer.Stop();
+
+            if (editService != null && editService.IsEditMode)
+            {
+                return;
+            }
+
+            string text = searchToolStripTextBox.Text;
+            if (text == SearchPlaceholder || string.IsNullOrWhiteSpace(text))
+            {
+                ShowAllRecords();
+            }
+            else
+            {
+                searchDebounceTimer.Start();
+            }
+        }
+
+        private void SearchDebounceTimer_Tick(object sender, EventArgs e)
+        {
+            searchDebounceTimer.Stop();
+            PerformSearch(searchToolStripTextBox.Text);
         }
     }
 
@@ -1193,12 +2019,12 @@ namespace InventorySystem
         private TextBox txtCurrentPassword;
         private TextBox txtNewPassword;
         private TextBox txtConfirmPassword;
-        private Button btnConfirm;
-        private Button btnCancel;
-        private Label lblUsername;
-        private Label lblCurrentPassword;
-        private Label lblNewPassword;
-        private Label lblConfirmPassword;
+        private System.Windows.Forms.Button btnConfirm;
+        private System.Windows.Forms.Button btnCancel;
+        private System.Windows.Forms.Label lblUsername;
+        private System.Windows.Forms.Label lblCurrentPassword;
+        private System.Windows.Forms.Label lblNewPassword;
+        private System.Windows.Forms.Label lblConfirmPassword;
 
         public string Username => txtUsername.Text.Trim();
         public string CurrentPassword => txtCurrentPassword.Text;
@@ -1218,20 +2044,20 @@ namespace InventorySystem
             this.MinimizeBox = false;
             this.StartPosition = FormStartPosition.CenterParent;
 
-            lblUsername = new Label { Text = "Username:", Location = new Point(20, 20), Size = new Size(100, 20) };
+            lblUsername = new System.Windows.Forms.Label { Text = "Username:", Location = new Point(20, 20), Size = new Size(100, 20) };
             txtUsername = new TextBox { Location = new Point(120, 20), Size = new Size(180, 20) };
 
-            lblCurrentPassword = new Label { Text = "Current Password:", Location = new Point(20, 60), Size = new Size(100, 20) };
+            lblCurrentPassword = new System.Windows.Forms.Label { Text = "Current Password:", Location = new Point(20, 60), Size = new Size(100, 20) };
             txtCurrentPassword = new TextBox { Location = new Point(120, 60), Size = new Size(180, 20), UseSystemPasswordChar = true };
 
-            lblNewPassword = new Label { Text = "New Password:", Location = new Point(20, 100), Size = new Size(100, 20) };
+            lblNewPassword = new System.Windows.Forms.Label { Text = "New Password:", Location = new Point(20, 100), Size = new Size(100, 20) };
             txtNewPassword = new TextBox { Location = new Point(120, 100), Size = new Size(180, 20), UseSystemPasswordChar = true };
 
-            lblConfirmPassword = new Label { Text = "Confirm Password:", Location = new Point(20, 140), Size = new Size(100, 20) };
+            lblConfirmPassword = new System.Windows.Forms.Label { Text = "Confirm Password:", Location = new Point(20, 140), Size = new Size(100, 20) };
             txtConfirmPassword = new TextBox { Location = new Point(120, 140), Size = new Size(180, 20), UseSystemPasswordChar = true };
 
-            btnConfirm = new Button { Text = "Confirm", Location = new Point(120, 190), Size = new Size(80, 30) };
-            btnCancel = new Button { Text = "Cancel", Location = new Point(220, 190), Size = new Size(80, 30) };
+            btnConfirm = new System.Windows.Forms.Button { Text = "Confirm", Location = new Point(120, 190), Size = new Size(80, 30) };
+            btnCancel = new System.Windows.Forms.Button { Text = "Cancel", Location = new Point(220, 190), Size = new Size(80, 30) };
 
             btnConfirm.Click += (s, e) => ValidateAndConfirm();
             btnCancel.Click += (s, e) => { this.DialogResult = DialogResult.Cancel; this.Close(); };

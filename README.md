@@ -1,6 +1,6 @@
 # 📦 Inventory Management System
 
-A **Windows Forms application** for managing supplies and assets inventory, built with **C# (.NET Framework 4.7.2)**. This project provides a comprehensive interface for viewing, editing, searching, and exporting inventory data — complete with **user roles**, **logging**, **SQL Server connectivity**, and **advanced export capabilities**.
+A **Windows Forms application** for managing supplies and assets inventory, built with **C# (.NET 8)**. This project provides a comprehensive interface for viewing, editing, searching, and exporting inventory data — complete with **user roles**, **logging**, **SQL Server connectivity**, and **advanced export capabilities**.
 
 ---
 
@@ -31,19 +31,26 @@ A **Windows Forms application** for managing supplies and assets inventory, buil
 * **Search Highlight:** Visual feedback for active search filters
 * **Form Auto-sizing:** Dynamic form width adjustment based on data
 * **Unsaved Changes Protection:** Prevents data loss with confirmation prompts
+* **Dashboard:** Four KPI cards above the grid; audit timestamps on both inventory tables.
+* **Admin Add dialog:** Floating plus button; fields adapt to Supplies/Assets, blank keys auto-generated, Quantity accepts numbers only, Location is multiline.
+* **Backup / Restore:** Menu → Backup creates a dated zip; Restore creates a backup first and replaces the database.
+* **Password recovery:** Change Password (admin), Forgot password via AuthService, emailed OTP (5-min validity, 3-min resend) or security question; `setup.exe --reset-password` changes only the password after UAC.
+* **Modern UI:** AntdUI header (Menu → Segmented table switch → Edit → stretchable search), role in title, optional grid pager, admin-only circular plus button.
+* **Deployment:** Self-contained LocalDB installer (`setup.exe`), first-run setup, encrypted SMTP password via DPAPI.
 
 ---
 
 ## 🧰 Technologies Used
 
-* **Language:** C# 7.3
-* **Framework:** .NET Framework 4.7.2
+* **Language:** C# 12
+* **Framework:** .NET 8 (Windows Forms)
 * **UI:** Windows Forms (WinForms)
-* **Database:** SQL Server (`System.Data.SqlClient`)
+* **Database:** SQL Server (`Microsoft.Data.SqlClient`)
 * **Export Libraries:** 
   - **EPPlus** for Excel export
   - **iText 7** for PDF generation
-* **Configuration:** `App.config`
+* **Configuration:** `appsettings.json`
+* **UI controls:** AntdUI 2.5.0 (header chrome); standard WinForms grid
 
 ---
 
@@ -55,7 +62,7 @@ Before running the application, make sure you have:
 
 * **Visual Studio 2022** or later
 * **SQL Server** instance with required inventory tables
-* **.NET Framework 4.7.2** installed
+* **.NET 8 SDK** installed
 * **NuGet Packages:**
   - EPPlus (for Excel export)
   - iText7 (for PDF export)
@@ -79,7 +86,7 @@ Install-Package itext7
 
 #### 3. **Configure the Database**
 
-Update your connection string in `InventorySystem/App.config`:
+Update your connection string in `InventorySystem/appsettings.json`:
 
 ```xml
 <connectionStrings>
@@ -227,7 +234,7 @@ toolStripStatusLabel1.Text = $"Found {dataTable.Rows.Count} records matching '{s
 
 ## 🪵 Log Folder and Log File Location
 
-The application automatically creates and manages **log files** for auditing and troubleshooting. The log folder and file path are configurable via `App.config` and managed by the `LoggingService`.
+The application automatically creates and manages **log files** for auditing and troubleshooting. The log folder and file path are configurable via `appsettings.json` and managed by the `LoggingService`.
 
 ### 📂 Default Log Location
 
@@ -245,7 +252,7 @@ The application automatically creates and manages **log files** for auditing and
   InventorySystem_Log_20251012_153000.txt
   ```
 
-### ⚙️ Configuration (`App.config`)
+### ⚙️ Configuration (`appsettings.json`)
 
 Customize logging behavior in the `<loggingConfiguration>` section:
 
@@ -298,7 +305,7 @@ Customize logging behavior in the `<loggingConfiguration>` section:
 | `InventorySystem/Services/DataLoadingService.cs`      | Handles data loading and search functionality            |
 | `InventorySystem/Services/LoggingService.cs`          | Handles application logging                              |
 | `InventorySystem/LoginFrm.cs`                         | Login form for authentication and role validation        |
-| `InventorySystem/App.config`                          | Application configuration (connection strings, settings) |
+| `InventorySystem/appsettings.json`                          | Application configuration (connection strings, settings) |
 
 ---
 

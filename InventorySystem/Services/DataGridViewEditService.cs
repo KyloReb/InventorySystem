@@ -1,25 +1,27 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Data;
+using System.Globalization;
+using System.Linq;
 using System.Windows.Forms;
-using System.Data.SqlClient;
+using Microsoft.Data.SqlClient;
 
 namespace InventorySystem.Services
 {
     public class DataGridViewEditService
     {
-        private DataGridView dataGridView;
+        private readonly DataGridView dataGridView;
         private DataTable dataTable;
         private SqlDataAdapter dataAdapter;
-        private DatabaseService databaseService;
+        private readonly DatabaseService databaseService;
         private string connectionString;
         private LoggingService logger;
         private bool isEditMode = false;
-        private bool isAdminUser = false;
+        private readonly bool isAdminUser;
         private bool isInitialized = false;
 
         public event Action<string> OnStatusUpdate;
         public event Action<string> OnError;
-        public event Action<string> OnLogMessage;
 
         public DataGridViewEditService(DataGridView dataGridView, DatabaseService databaseService, LoggingService loggingService, bool isAdminUser)
         {
@@ -122,6 +124,8 @@ namespace InventorySystem.Services
             try
             {
                 DataRow newRow = dataTable.NewRow();
+                ApplyDerivedRemarks(newRow);
+                StampAuditColumns(newRow, true);
                 dataTable.Rows.Add(newRow);
 
                 // Scroll to the new row and begin editing
@@ -142,6 +146,73 @@ namespace InventorySystem.Services
                 OnError?.Invoke(errorMessage);
                 logger.LogMessage("ERROR", errorMessage);
             }
+        }
+
+        public bool AddRecord(IDictionary<string, object> values, string tableType = "")
+        {
+            if (!isInitialized)
+            {
+                OnError?.Invoke("Data is not loaded yet.");
+                return false;
+            }
+
+            if (!isAdminUser)
+            {
+                OnError?.Invoke("Administrator privileges are required to add records.");
+                return false;
+            }
+
+            try
+            {
+                DataRow newRow = dataTable.NewRow();
+                foreach (KeyValuePair<string, object> value in values.Where(item => dataTable.Columns.Contains(item.Key)))
+                {
+                    newRow[value.Key] = value.Value ?? DBNull.Value;
+                }
+
+                if (dataTable.Columns.Count > 0)
+                {
+                    string keyColumn = dataTable.Columns[0].ColumnName;
+                    if (!values.ContainsKey(keyColumn) || values[keyColumn] == DBNull.Value)
+                    {
+                        newRow[keyColumn] = GenerateCode(tableType, keyColumn);
+                    }
+                }
+
+                ApplyDerivedRemarks(newRow);
+                StampAuditColumns(newRow, true);
+                dataTable.Rows.Add(newRow);
+                logger.LogMessage("EDIT", "New record added from Add dialog");
+                OnStatusUpdate?.Invoke("New record added - saving now");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                string message = $"Error adding record: {ex.Message}";
+                OnError?.Invoke(message);
+                logger.LogMessage("ERROR", message);
+                return false;
+            }
+        }
+
+        private string GenerateCode(string tableType, string keyColumn)
+        {
+            string prefix = string.Equals(tableType, "Assets", StringComparison.OrdinalIgnoreCase)
+                ? AppSettings.AssetsCodePrefix
+                : AppSettings.SuppliesCodePrefix;
+            string date = DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+            int sequence = 1;
+            string code;
+
+            do
+            {
+                code = string.Concat(prefix, date, sequence.ToString("0000", CultureInfo.InvariantCulture));
+                sequence++;
+            }
+            while (dataTable.Rows.Cast<DataRow>().Any(row =>
+                string.Equals(row[keyColumn].ToString(), code, StringComparison.OrdinalIgnoreCase)));
+
+            return code;
         }
 
         public void DeleteSelectedRecord()
@@ -200,6 +271,7 @@ namespace InventorySystem.Services
 
                 OnStatusUpdate?.Invoke("Saving changes to database...");
                 logger.LogMessage("DATABASE", "Starting save operation...");
+                StampModifiedRows();
 
                 // Use DatabaseService if available, otherwise use the old method
                 if (databaseService != null)
@@ -232,6 +304,58 @@ namespace InventorySystem.Services
                               MessageBoxButtons.OK,
                               MessageBoxIcon.Error);
                 return false;
+            }
+        }
+
+        private void StampModifiedRows()
+        {
+            foreach (DataRow row in dataTable.Rows.Cast<DataRow>().Where(row => row.RowState == DataRowState.Modified))
+            {
+                ApplyDerivedRemarks(row);
+                StampAuditColumns(row, false);
+            }
+        }
+
+        private void ApplyDerivedRemarks(DataRow row)
+        {
+            string quantityColumn = AppSettings.QuantityColumn;
+            string remarksColumn = AppSettings.RemarksColumn;
+
+            if (!dataTable.Columns.Contains(quantityColumn) || !dataTable.Columns.Contains(remarksColumn))
+            {
+                return;
+            }
+
+            object current = row[remarksColumn];
+            if (current != DBNull.Value && !string.IsNullOrWhiteSpace(current.ToString()))
+            {
+                return;
+            }
+
+            decimal quantity = 0;
+            object value = row[quantityColumn];
+            if (value != DBNull.Value)
+            {
+                decimal.TryParse(value.ToString(), NumberStyles.Number, CultureInfo.InvariantCulture, out quantity);
+            }
+
+            row[remarksColumn] = quantity > 0 ? AppSettings.InStockText : AppSettings.OutOfStockText;
+        }
+
+        private void StampAuditColumns(DataRow row, bool added)
+        {
+            DateTime now = DateTime.Now;
+            string addedColumn = AppSettings.AuditDateAddedColumn;
+            string editedColumn = AppSettings.AuditLastEditedColumn;
+
+            if (dataTable.Columns.Contains(addedColumn) && (added || row[addedColumn] == DBNull.Value))
+            {
+                row[addedColumn] = now;
+            }
+
+            if (dataTable.Columns.Contains(editedColumn))
+            {
+                row[editedColumn] = now;
             }
         }
 

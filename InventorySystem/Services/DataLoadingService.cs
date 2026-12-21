@@ -1,7 +1,6 @@
 ﻿using System;
-using System.Configuration;
 using System.Data;
-using System.Data.SqlClient;
+using Microsoft.Data.SqlClient;
 using System.Linq;
 using System.Windows.Forms;
 using InventorySystem.Services;
@@ -106,7 +105,6 @@ namespace InventorySystem.Services
                 progressCallback?.Invoke("Connection successful...", 30);
                 progressCallback?.Invoke("Refreshing data...", 50);
 
-                string tableName = currentTable == "Assets" ? assetsTable : suppliesTable;
                 string tableType = currentTable == "Assets" ? "Assets" : "Supplies";
 
                 progressCallback?.Invoke($"{tableType} data refreshed successfully", 100);
@@ -181,8 +179,8 @@ namespace InventorySystem.Services
 
             try
             {
-                string suppliesTable = ConfigurationManager.AppSettings["SuppliesTable"];
-                string assetsTable = ConfigurationManager.AppSettings["AssetsTable"];
+                string suppliesTable = AppSettings.Get("SuppliesTable");
+                string assetsTable = AppSettings.Get("AssetsTable");
 
                 if (string.IsNullOrEmpty(suppliesTable))
                 {
@@ -206,13 +204,13 @@ namespace InventorySystem.Services
         public string GetSuppliesTableName()
         {
             ValidateInitialization();
-            return ConfigurationManager.AppSettings["SuppliesTable"] ?? "SuppliesInventory";
+            return AppSettings.Get("SuppliesTable", "SuppliesInventory");
         }
 
         public string GetAssetsTableName()
         {
             ValidateInitialization();
-            return ConfigurationManager.AppSettings["AssetsTable"] ?? "AssetsInventory";
+            return AppSettings.Get("AssetsTable", "AssetsInventory");
         }
 
         public DataTable PerformSearch(DataTable originalDataTable, string searchText)
@@ -229,14 +227,13 @@ namespace InventorySystem.Services
                 searchText = searchText.ToLower();
                 DataTable filteredTable = originalDataTable.Clone();
 
-                var filteredRows = originalDataTable.AsEnumerable()
-                    .Where(row => row.ItemArray.Any(field =>
-                        field != null && field.ToString().ToLower().Contains(searchText)))
-                    .ToArray();
-
-                foreach (DataRow row in filteredRows)
+                foreach (DataRow row in originalDataTable.Rows)
                 {
-                    filteredTable.ImportRow(row);
+                    if (row.ItemArray.Any(field =>
+                        field != null && field.ToString().ToLower().Contains(searchText)))
+                    {
+                        filteredTable.ImportRow(row);
+                    }
                 }
 
                 _loggingService.LogMessage("SEARCH", $"Search performed: '{searchText}' - {filteredTable.Rows.Count} results found");

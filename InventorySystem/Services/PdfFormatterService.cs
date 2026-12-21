@@ -15,20 +15,20 @@ namespace InventorySystem.Services
 {
     public class PdfFormatterService : IDisposable
     {
-        private LoggingService _loggingService;
+        private readonly LoggingService _loggingService;
         private string _title;
-        private DataGridView _dataGridView;
+        private readonly DataGridView _dataGridView;
 
-        public PdfFormatterService(DataGridView dataGridView, LoggingService loggingService, string title = "Inventory Report")
+        public PdfFormatterService(DataGridView dataGridView, LoggingService loggingService, string title = null)
         {
             _dataGridView = dataGridView ?? throw new ArgumentNullException(nameof(dataGridView));
             _loggingService = loggingService ?? throw new ArgumentNullException(nameof(loggingService));
-            _title = title;
+            _title = title ?? AppSettings.ReportTitle("Inventory");
         }
 
         public void SetTitle(string title)
         {
-            _title = title ?? "Inventory Report";
+            _title = title ?? AppSettings.ReportTitle("Inventory");
             _loggingService.LogMessage("INFO", $"PdfFormatterService: Title changed to '{_title}'");
         }
 

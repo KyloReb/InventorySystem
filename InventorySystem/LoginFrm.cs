@@ -7,9 +7,8 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using System.Data.SqlClient;
+using Microsoft.Data.SqlClient;
 using InventorySystem.Services;
-using System.Configuration;
 
 namespace InventorySystem
 {
@@ -23,14 +22,39 @@ namespace InventorySystem
         public static string CurrentUsername { get; private set; }
         public static string CurrentRole { get; private set; }
 
+        public event Action LoginSucceeded;
+
         public LoginFrm()
         {
             InitializeComponent();
+            this.Text = AppSettings.Get("ApplicationName", "Inventory Management System");
             InitializeServices();
             ConfigurePasswordField();
             ConfigureEnterKeyBehavior();
             ConfigureProgressBar();
             ConfigureForgotPasswordLabel();
+            ConfigureForgotPassword();
+        }
+
+        private void ConfigureForgotPassword()
+        {
+            var link = new Button
+            {
+                Text = "Forgot password (OTP / security question)",
+                Location = new Point(176, 424),
+                Size = new Size(468, 26),
+                FlatStyle = FlatStyle.Flat,
+                ForeColor = Color.FromArgb(22, 119, 255)
+            };
+            link.FlatAppearance.BorderSize = 0;
+            link.Click += (s, e) =>
+            {
+                using (var dialog = new ForgotPasswordFrm())
+                {
+                    dialog.ShowDialog(this);
+                }
+            };
+            Controls.Add(link);
         }
 
         private void InitializeServices()
@@ -41,7 +65,7 @@ namespace InventorySystem
                 _loggingService = new LoggingService();
 
                 // Initialize database service with connection string from configuration
-                string connectionString = GetConnectionString();
+                string connectionString = AppSettings.ConnectionString;
                 _databaseService = new DatabaseService(connectionString, _loggingService);
 
                 // Initialize auth service
@@ -60,26 +84,6 @@ namespace InventorySystem
                     "Initialization Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 // Continue without services - will handle errors in login methods
             }
-        }
-
-        private string GetConnectionString()
-        {
-            // Try to get from app.config first, fall back to hardcoded if not found
-            try
-            {
-                var connectionString = ConfigurationManager.ConnectionStrings["InventoryManagementConnection"]?.ConnectionString;
-                if (!string.IsNullOrEmpty(connectionString))
-                {
-                    return connectionString;
-                }
-            }
-            catch
-            {
-                // Fall through to hardcoded connection string
-            }
-
-            // Fallback connection string (same as your original)
-            return "Data Source=DESKTOP-TK48S3J;Initial Catalog=InventoryManagement;Integrated Security=True;Encrypt=True;TrustServerCertificate=True";
         }
 
         private void ConfigurePasswordField()
@@ -177,9 +181,10 @@ namespace InventorySystem
                         // Simulate loading time
                         await Task.Delay(1000);
 
-                        ViewFrm viewForm = new ViewFrm();
-                        viewForm.Show();
-                        this.Hide();
+                        // Log successful login
+                        _loggingService?.LogMessage("AUTH", $"User {username} logged in successfully as {CurrentRole}");
+
+                        LoginSucceeded?.Invoke();
                         return true;
                     }
                     else
@@ -204,8 +209,8 @@ namespace InventorySystem
 
             await PerformLoginAction(async () =>
             {
-                CurrentUsername = "Guest";
-                CurrentRole = "Guest";
+                CurrentUsername = AppSettings.Get("GuestUsername", "Guest");
+                CurrentRole = AppSettings.Get("GuestRole", "Guest");
 
                 // Log guest access using AuthService - run on background thread
                 if (_authService != null)
@@ -213,12 +218,7 @@ namespace InventorySystem
                     await Task.Run(() => _authService.LogUserLogin("Guest", "Guest"));
                 }
 
-                // Simulate loading time
-                await Task.Delay(800);
-
-                ViewFrm viewForm = new ViewFrm();
-                viewForm.Show();
-                this.Hide();
+                LoginSucceeded?.Invoke();
                 return true;
             });
         }
@@ -574,12 +574,6 @@ namespace InventorySystem
         private void passwordTxtBox_TextChanged(object sender, EventArgs e)
         {
             ClearErrors();
-        }
-
-        // Optional: Add a method to toggle password visibility
-        private void TogglePasswordVisibility()
-        {
-            passwordTxtBox.UseSystemPasswordChar = !passwordTxtBox.UseSystemPasswordChar;
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)

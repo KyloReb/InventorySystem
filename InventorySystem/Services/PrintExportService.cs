@@ -14,8 +14,8 @@ namespace InventorySystem.Services
 {
     public class PrintExportService : IDisposable
     {
-        private DataGridView dataGridView;
-        private LoggingService loggingService;
+        private readonly DataGridView dataGridView;
+        private readonly LoggingService loggingService;
         private PrintDocument printDocument;
         private PrintPreviewDialog printPreviewDialog;
         private PageSetupDialog pageSetupDialog;
@@ -27,7 +27,7 @@ namespace InventorySystem.Services
         private int currentPage = 0;
         private int rowsPerPage = 0;
         private DataTable printData;
-        private string title = "Inventory Report";
+        private string title = AppSettings.ReportTitle("Inventory");
 
         // Static constructor for EPPlus license initialization
         static PrintExportService()
@@ -147,7 +147,7 @@ namespace InventorySystem.Services
                 loggingService.LogMessage("INFO", "ShowPrintPreview: Starting...");
                 if (!ValidateDataSource()) return;
 
-                printData = ((DataTable)dataGridView.DataSource).Copy();
+                printData = GetPrintData();
                 currentPage = 0;
                 loggingService.LogMessage("INFO", $"ShowPrintPreview: Showing preview with {printData.Rows.Count} rows");
                 printPreviewDialog.ShowDialog();
@@ -178,7 +178,7 @@ namespace InventorySystem.Services
                 loggingService.LogMessage("INFO", "ShowPrintDialog: Starting...");
                 if (!ValidateDataSource()) return;
 
-                printData = ((DataTable)dataGridView.DataSource).Copy();
+                printData = GetPrintData();
                 currentPage = 0;
 
                 if (printDialog.ShowDialog() == DialogResult.OK)
@@ -208,15 +208,54 @@ namespace InventorySystem.Services
                 return false;
             }
 
-            if (!(dataGridView.DataSource is DataTable))
+            if (GetSourceTable() == null)
             {
-                loggingService.LogMessage("ERROR", $"ValidateDataSource: DataSource type is {dataGridView.DataSource.GetType().Name}, expected DataTable");
+                loggingService.LogMessage("ERROR", $"ValidateDataSource: DataSource type is {dataGridView.DataSource.GetType().Name}, expected DataTable or BindingSource");
                 MessageBox.Show("Data source must be a DataTable.", "Print", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return false;
             }
 
             loggingService.LogMessage("INFO", "ValidateDataSource: Validation passed");
             return true;
+        }
+
+        private DataTable GetSourceTable()
+        {
+            if (dataGridView.DataSource is DataTable table)
+            {
+                return table;
+            }
+
+            if (dataGridView.DataSource is BindingSource binding)
+            {
+                return binding.DataSource as DataTable;
+            }
+
+            return null;
+        }
+
+        private DataTable GetPrintData()
+        {
+            DataTable source = GetSourceTable();
+            if (source == null)
+            {
+                return new DataTable();
+            }
+
+            if (dataGridView.DataSource is BindingSource binding
+                && !string.IsNullOrEmpty(binding.Filter)
+                && binding.List is DataView view)
+            {
+                DataTable filtered = source.Clone();
+                foreach (DataRowView rowView in view)
+                {
+                    filtered.ImportRow(rowView.Row);
+                }
+
+                return filtered;
+            }
+
+            return source.Copy();
         }
 
         // ... (All the printing-related methods remain the same - PrintDocument_BeginPrint, PrintDocument_EndPrint, PrintDocument_PrintPage, etc.)
@@ -310,7 +349,8 @@ namespace InventorySystem.Services
 
         private float PrintTitle(Graphics g, System.Drawing.Font titleFont, float width, float leftMargin, float yPos, float lineHeight)
         {
-            string printTitle = $"{title} - {DateTime.Now:yyyy-MM-dd}";
+            string printDate = DateTime.Now.ToString(AppSettings.Get("PrintDateFormat", "yyyy-MM-dd"));
+            string printTitle = $"{title} - {printDate}";
             SizeF titleSize = g.MeasureString(printTitle, titleFont);
             float xPos = leftMargin + (width - titleSize.Width) / 2;
             g.DrawString(printTitle, titleFont, Brushes.Black, xPos, yPos);
@@ -319,7 +359,8 @@ namespace InventorySystem.Services
 
         private float PrintDate(Graphics g, float leftMargin, float yPos, float lineHeight)
         {
-            string dateString = $"Generated: {DateTime.Now:yyyy-MM-dd HH:mm}";
+            string generatedDate = DateTime.Now.ToString(AppSettings.Get("PrintDateFormat", "yyyy-MM-dd"));
+            string dateString = $"Generated: {generatedDate} {DateTime.Now:HH:mm}";
             g.DrawString(dateString, printFont, Brushes.Black, leftMargin, yPos);
             return yPos + lineHeight * 1.5f;
         }
@@ -618,7 +659,7 @@ namespace InventorySystem.Services
 
         public void SetTitle(string newTitle)
         {
-            title = newTitle ?? "Inventory Report";
+            title = newTitle ?? AppSettings.ReportTitle("Inventory");
             pdfFormatterService?.SetTitle(title);
             loggingService.LogMessage("INFO", $"SetTitle: Title changed to '{title}'");
         }

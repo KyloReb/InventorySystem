@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Data;
-using System.Data.SqlClient;
-using System.Configuration;
+using Microsoft.Data.SqlClient;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -19,6 +18,11 @@ namespace InventorySystem.Services
         private const string DEFAULT_CONNECTION_STRING_NAME = "InventoryManagementConnection";
         private const string SUPPLIES_TABLE_KEY = "SuppliesTable";
         private const string ASSETS_TABLE_KEY = "AssetsTable";
+
+        private static readonly int DefaultTimeoutSeconds = AppSettings.GetInt("CommandTimeoutSeconds", 30);
+
+        private static int ResolveTimeout(int timeoutSeconds) =>
+            timeoutSeconds > 0 ? timeoutSeconds : DefaultTimeoutSeconds;
 
         public DatabaseService(string connectionString = null, LoggingService loggingService = null)
         {
@@ -51,21 +55,6 @@ namespace InventorySystem.Services
                     throw new InvalidOperationException($"DatabaseService initialization failed: {ex.Message}", ex);
                 }
             }
-        }
-
-        public SqlConnection GetConnection()
-        {
-            if (_connection == null)
-            {
-                _connection = new SqlConnection(_connectionString);
-            }
-
-            if (_connection.State != ConnectionState.Open)
-            {
-                _connection.Open();
-            }
-
-            return _connection;
         }
 
         public SqlConnection CreateNewConnection()
@@ -102,34 +91,11 @@ namespace InventorySystem.Services
             }
         }
 
-        public bool TestConnectionWithTimeout(int timeoutSeconds = 30)
-        {
-            try
-            {
-                using (var connection = new SqlConnection(_connectionString))
-                {
-                    connection.Open();
-                    using (var command = new SqlCommand("SELECT 1", connection))
-                    {
-                        command.CommandTimeout = timeoutSeconds;
-                        bool result = Convert.ToInt32(command.ExecuteScalar()) == 1;
-                        _logger?.LogMessage("DATABASE", $"Database connection test with timeout: {(result ? "SUCCESS" : "FAILED")}");
-                        return result;
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogMessage("ERROR", $"Database connection test with timeout failed: {ex.Message}");
-                throw new Exception($"Database connection test with timeout failed: {ex.Message}", ex);
-            }
-        }
-
         #endregion
 
         #region Query Operations
 
-        public DataTable ExecuteQuery(string query, SqlParameter[] parameters = null, int timeoutSeconds = 30)
+        public DataTable ExecuteQuery(string query, SqlParameter[] parameters = null, int timeoutSeconds = -1)
         {
             ValidateConnectionString();
 
@@ -140,7 +106,7 @@ namespace InventorySystem.Services
                 using (var connection = CreateNewConnection())
                 using (var command = new SqlCommand(query, connection))
                 {
-                    command.CommandTimeout = timeoutSeconds;
+                    command.CommandTimeout = ResolveTimeout(timeoutSeconds);
 
                     if (parameters != null)
                     {
@@ -169,7 +135,7 @@ namespace InventorySystem.Services
             }
         }
 
-        public DataTable GetTableData(string tableName, int timeoutSeconds = 30)
+        public DataTable GetTableData(string tableName, int timeoutSeconds = -1)
         {
             if (string.IsNullOrWhiteSpace(tableName))
                 throw new ArgumentException("Table name cannot be null or empty");
@@ -182,19 +148,19 @@ namespace InventorySystem.Services
         }
 
         // Convenience method for configured tables
-        public DataTable GetSuppliesTableData(int timeoutSeconds = 30)
+        public DataTable GetSuppliesTableData(int timeoutSeconds = -1)
         {
             string tableName = GetSuppliesTableName();
             return GetTableData(tableName, timeoutSeconds);
         }
 
-        public DataTable GetAssetsTableData(int timeoutSeconds = 30)
+        public DataTable GetAssetsTableData(int timeoutSeconds = -1)
         {
             string tableName = GetAssetsTableName();
             return GetTableData(tableName, timeoutSeconds);
         }
 
-        public DataRow GetRecordById(string tableName, string idColumn, int id, int timeoutSeconds = 30)
+        public DataRow GetRecordById(string tableName, string idColumn, int id, int timeoutSeconds = -1)
         {
             ValidateTableExists(tableName);
 
@@ -213,7 +179,7 @@ namespace InventorySystem.Services
 
         #region Non-Query Operations
 
-        public int ExecuteNonQuery(string commandText, SqlParameter[] parameters = null, int timeoutSeconds = 30)
+        public int ExecuteNonQuery(string commandText, SqlParameter[] parameters = null, int timeoutSeconds = -1)
         {
             ValidateConnectionString();
 
@@ -224,7 +190,7 @@ namespace InventorySystem.Services
                 using (var connection = CreateNewConnection())
                 using (var command = new SqlCommand(commandText, connection))
                 {
-                    command.CommandTimeout = timeoutSeconds;
+                    command.CommandTimeout = ResolveTimeout(timeoutSeconds);
 
                     if (parameters != null)
                     {
@@ -248,7 +214,7 @@ namespace InventorySystem.Services
             }
         }
 
-        public int InsertRecord(string tableName, Dictionary<string, object> values, int timeoutSeconds = 30)
+        public int InsertRecord(string tableName, Dictionary<string, object> values, int timeoutSeconds = -1)
         {
             ValidateTableExists(tableName);
 
@@ -267,17 +233,17 @@ namespace InventorySystem.Services
         }
 
         // Convenience method for configured tables
-        public int InsertSuppliesRecord(Dictionary<string, object> values, int timeoutSeconds = 30)
+        public int InsertSuppliesRecord(Dictionary<string, object> values, int timeoutSeconds = -1)
         {
             return InsertRecord(GetSuppliesTableName(), values, timeoutSeconds);
         }
 
-        public int InsertAssetsRecord(Dictionary<string, object> values, int timeoutSeconds = 30)
+        public int InsertAssetsRecord(Dictionary<string, object> values, int timeoutSeconds = -1)
         {
             return InsertRecord(GetAssetsTableName(), values, timeoutSeconds);
         }
 
-        public int UpdateRecord(string tableName, Dictionary<string, object> values, string whereCondition, SqlParameter[] whereParameters = null, int timeoutSeconds = 30)
+        public int UpdateRecord(string tableName, Dictionary<string, object> values, string whereCondition, SqlParameter[] whereParameters = null, int timeoutSeconds = -1)
         {
             ValidateTableExists(tableName);
 
@@ -296,7 +262,7 @@ namespace InventorySystem.Services
             return ExecuteNonQuery(commandText, allParameters, timeoutSeconds);
         }
 
-        public int DeleteRecord(string tableName, string whereCondition, SqlParameter[] parameters = null, int timeoutSeconds = 30)
+        public int DeleteRecord(string tableName, string whereCondition, SqlParameter[] parameters = null, int timeoutSeconds = -1)
         {
             ValidateTableExists(tableName);
 
@@ -312,7 +278,7 @@ namespace InventorySystem.Services
 
         #region Data Adapter Operations
 
-        public SqlDataAdapter CreateDataAdapter(string query, int timeoutSeconds = 30)
+        public SqlDataAdapter CreateDataAdapter(string query, int timeoutSeconds = -1)
         {
             ValidateConnectionString();
 
@@ -320,22 +286,25 @@ namespace InventorySystem.Services
 
             // Configure command builder for automatic command generation
             var commandBuilder = new SqlCommandBuilder(adapter);
+            adapter.InsertCommand = commandBuilder.GetInsertCommand();
+            adapter.UpdateCommand = commandBuilder.GetUpdateCommand();
+            adapter.DeleteCommand = commandBuilder.GetDeleteCommand();
 
             // Set timeout for all commands
             if (adapter.SelectCommand != null)
-                adapter.SelectCommand.CommandTimeout = timeoutSeconds;
+                adapter.SelectCommand.CommandTimeout = ResolveTimeout(timeoutSeconds);
             if (adapter.InsertCommand != null)
-                adapter.InsertCommand.CommandTimeout = timeoutSeconds;
+                adapter.InsertCommand.CommandTimeout = ResolveTimeout(timeoutSeconds);
             if (adapter.UpdateCommand != null)
-                adapter.UpdateCommand.CommandTimeout = timeoutSeconds;
+                adapter.UpdateCommand.CommandTimeout = ResolveTimeout(timeoutSeconds);
             if (adapter.DeleteCommand != null)
-                adapter.DeleteCommand.CommandTimeout = timeoutSeconds;
+                adapter.DeleteCommand.CommandTimeout = ResolveTimeout(timeoutSeconds);
 
             _logger?.LogMessage("DATABASE", $"Data adapter created for query: {GetSafeQueryLog(query)}");
             return adapter;
         }
 
-        public SqlDataAdapter CreateTableDataAdapter(string tableName, int timeoutSeconds = 30)
+        public SqlDataAdapter CreateTableDataAdapter(string tableName, int timeoutSeconds = -1)
         {
             ValidateTableExists(tableName);
 
@@ -345,12 +314,12 @@ namespace InventorySystem.Services
         }
 
         // Convenience methods for configured tables
-        public SqlDataAdapter CreateSuppliesDataAdapter(int timeoutSeconds = 30)
+        public SqlDataAdapter CreateSuppliesDataAdapter(int timeoutSeconds = -1)
         {
             return CreateTableDataAdapter(GetSuppliesTableName(), timeoutSeconds);
         }
 
-        public SqlDataAdapter CreateAssetsDataAdapter(int timeoutSeconds = 30)
+        public SqlDataAdapter CreateAssetsDataAdapter(int timeoutSeconds = -1)
         {
             return CreateTableDataAdapter(GetAssetsTableName(), timeoutSeconds);
         }
@@ -384,7 +353,7 @@ namespace InventorySystem.Services
         {
             try
             {
-                var connectionString = ConfigurationManager.ConnectionStrings[DEFAULT_CONNECTION_STRING_NAME]?.ConnectionString;
+                var connectionString = AppSettings.ConnectionString;
 
                 if (string.IsNullOrWhiteSpace(connectionString))
                 {
@@ -421,7 +390,7 @@ namespace InventorySystem.Services
         {
             try
             {
-                var value = ConfigurationManager.AppSettings[key];
+                var value = AppSettings.Get(key);
                 if (string.IsNullOrWhiteSpace(value))
                 {
                     _logger?.LogMessage("CONFIG", $"AppSetting '{key}' not found, using default: {defaultValue}");
@@ -506,7 +475,7 @@ namespace InventorySystem.Services
             }
         }
 
-        public object ExecuteScalar(string query, SqlParameter[] parameters = null, int timeoutSeconds = 30)
+        public object ExecuteScalar(string query, SqlParameter[] parameters = null, int timeoutSeconds = -1)
         {
             ValidateConnectionString();
 
@@ -517,7 +486,7 @@ namespace InventorySystem.Services
                 using (var connection = CreateNewConnection())
                 using (var command = new SqlCommand(query, connection))
                 {
-                    command.CommandTimeout = timeoutSeconds;
+                    command.CommandTimeout = ResolveTimeout(timeoutSeconds);
 
                     if (parameters != null)
                     {

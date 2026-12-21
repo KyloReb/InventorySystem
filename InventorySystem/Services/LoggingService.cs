@@ -1,7 +1,5 @@
 ﻿using System;
 using System.IO;
-using System.Configuration;
-using System.Collections.Specialized;
 
 namespace InventorySystem.Services
 {
@@ -13,7 +11,6 @@ namespace InventorySystem.Services
         private bool isDisposed = false;
 
         // Configuration properties
-        private NameValueCollection loggingConfig;
         private string logFolderName;
         private string logFileNamePrefix;
         private string logFileExtension;
@@ -33,33 +30,45 @@ namespace InventorySystem.Services
         {
             try
             {
-                loggingConfig = (NameValueCollection)ConfigurationManager.GetSection("loggingConfiguration");
-
-                if (loggingConfig == null)
+                string configuredPath = AppSettings.Logging("LogFolderPath");
+                if (string.IsNullOrWhiteSpace(configuredPath))
                 {
-                    throw new ConfigurationErrorsException("Logging configuration section not found in App.config");
+                    configuredPath = @"%TEMP%\InventorySystem_Logs";
                 }
 
-                // Get log folder path (supports environment variables like %TEMP%)
-                string configuredPath = loggingConfig["LogFolderPath"] ?? @"%TEMP%\InventorySystem_Logs";
                 logFolderPath = Environment.ExpandEnvironmentVariables(configuredPath);
+                logFolderName = AppSettings.Logging("LogFolderName");
+                if (string.IsNullOrWhiteSpace(logFolderName))
+                {
+                    logFolderName = "InventorySystem_Logs";
+                }
 
-                logFolderName = loggingConfig["LogFolderName"] ?? "InventorySystem_Logs";
-                logFileNamePrefix = loggingConfig["LogFileNamePrefix"] ?? "InventorySystem_Log";
-                logFileExtension = loggingConfig["LogFileExtension"] ?? ".txt";
+                logFileNamePrefix = AppSettings.Logging("LogFileNamePrefix");
+                if (string.IsNullOrWhiteSpace(logFileNamePrefix))
+                {
+                    logFileNamePrefix = "InventorySystem_Log";
+                }
 
-                // If LogFolderPath doesn't contain the folder name, append it
+                logFileExtension = AppSettings.Logging("LogFileExtension");
+                if (string.IsNullOrWhiteSpace(logFileExtension))
+                {
+                    logFileExtension = ".txt";
+                }
+
                 if (!logFolderPath.EndsWith(logFolderName, StringComparison.OrdinalIgnoreCase))
                 {
                     logFolderPath = Path.Combine(logFolderPath, logFolderName);
                 }
 
-                autoCleanupOldLogs = bool.Parse(loggingConfig["AutoCleanupOldLogs"] ?? "true");
-                logRetentionDays = int.Parse(loggingConfig["LogRetentionDays"] ?? "30");
+                string cleanupValue = AppSettings.Logging("AutoCleanupOldLogs");
+                autoCleanupOldLogs = !bool.TryParse(cleanupValue, out bool cleanup) || cleanup;
+
+                string retentionValue = AppSettings.Logging("LogRetentionDays");
+                logRetentionDays = int.TryParse(retentionValue, out int days) ? days : 30;
             }
             catch (Exception ex)
             {
-                throw new ConfigurationErrorsException($"Failed to load logging configuration: {ex.Message}", ex);
+                throw new InvalidOperationException($"Failed to load logging configuration: {ex.Message}", ex);
             }
         }
 

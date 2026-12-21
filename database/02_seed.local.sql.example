@@ -1,0 +1,22 @@
+-- Template for local seed data. Copy to 02_seed.local.sql (git-ignored)
+-- and replace the placeholders before running.
+-- Run with: sqlcmd -S <server> -E -C -i database/02_seed.local.sql
+
+USE InventoryManagement;
+GO
+
+SET IDENTITY_INSERT dbo.Users ON;
+INSERT INTO dbo.Users (UserId, Username, Password, Role) VALUES
+    (1, N'<admin-username>', N'<admin-password>', N'Administrator'),
+    (2, N'<user-username>',  N'<user-password>',  N'User'),
+    (3, N'<manager-username>', N'<manager-password>', N'Manager');
+SET IDENTITY_INSERT dbo.Users OFF;
+GO
+
+INSERT INTO dbo.SuppliesInventory (ItemCode, ItemName, Description, Quantity, Unit, Location, Remarks) VALUES
+    (N'<item-code>', N'<item-name>', N'<description>', 0, N'<unit>', N'<location>', N'<remarks>');
+GO
+
+INSERT INTO dbo.AssetsInventory (AssetCode, Classification, AssetName, Description, Location, DateTagged, Tagger) VALUES
+    (N'<asset-code>', N'<classification>', N'<asset-name>', N'<description>', N'<location>', GETDATE(), N'<tagger>');
+GO
