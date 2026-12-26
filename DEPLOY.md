@@ -12,8 +12,8 @@ Copy the bootstrapper output into `publish\ClientPackage`, put the published app
 ## Client steps
 1. Run `setup.exe` and approve the Windows UAC prompt.
 2. Open the **Inventory Management System** shortcut (if you left "Launch app when finished" checked, it opens automatically).
-3. On first launch, enter an administrator username, password, security question + answer, and optionally an email and SMTP password. Click **Finish setup**.
-4. Use the app normally. The security question is required; email is optional and enables OTP recovery only when SMTP is configured.
+3. On first launch, enter an administrator username, password, and security question + answer. To enable in-app password recovery, also enter an email, SMTP host, SMTP from address, and (if required by your mail server) SMTP password. Click **Finish setup**.
+4. Use the app normally. Recovery is OTP-first: a verified emailed code is required before the security question is shown and a new password can be set. If email/SMTP are skipped, use `setup.exe --reset-password` to recover.
 
 ## What setup does
 - Installs/starts LocalDB if needed.
@@ -23,7 +23,9 @@ Copy the bootstrapper output into `publish\ClientPackage`, put the published app
 
 ## First-run setup
 Creates the `InventoryManagement` database, runs `database\01_schema.sql` and
-`database\03_add_audit_columns.sql`, and creates the first Administrator account.
+`database\03_add_audit_columns.sql`, applies the recovery migrations, and creates the first Administrator account.
+On every launch, the app checks for and applies any missing recovery migrations
+(`database\04_password_recovery.sql`, `database\05_recovery_hardening.sql`, and `database\06_otp_hardening.sql`) on existing installations.
 
 ## Backups
 Menu → Backup creates a dated `.zip` in Documents\InventorySystemBackups.
@@ -33,8 +35,8 @@ Menu → Restore creates a backup of the current database first, then restores t
 ## Passwords and recovery
 - On first launch the client chooses the admin password — there is no default password to change.
 - Menu → Change Password lets the admin replace it after entering the current password.
-- Login → Forgot password offers two ways to set a new password: an emailed OTP (valid 5 minutes, resend after 3 minutes) or the security question.
-- Email is optional. If the client skips it, OTP is unavailable and the security question still works.
+- Login → Forgot password uses OTP-first recovery: request an emailed one-time code (valid 5 minutes, resend after 3 minutes), verify it, then confirm your security question/answer and set a new password.
+- Email and SMTP host/from are required for in-app recovery. If they are skipped, OTP cannot be delivered; use `setup.exe --reset-password` instead.
 - The SMTP password is encrypted with Windows DPAPI under the current Windows account. If the account changes, re-enter it during first-run setup (or delete `%APPDATA%\InventorySystem\smtp.dat`).
 - If all recovery options are lost, run `setup.exe --reset-password`: after UAC, enter the admin username and a new password. This changes only the password — no data is reset.
 

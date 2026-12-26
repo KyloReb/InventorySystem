@@ -13,6 +13,29 @@ namespace InventorySystem
         static void Main()
         {
             ApplicationConfiguration.Initialize();
+            if (AppSettings.IsFirstRun)
+            {
+                using (var setup = new SetupFrm())
+                {
+                    if (setup.ShowDialog() != DialogResult.OK)
+                    {
+                        return;
+                    }
+                }
+            }
+
+            try
+            {
+                MigrationService.EnsureSchema();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(
+                    "Database schema upgrade failed. Check the SQL Server connection and permissions, then restart the application.\n\n" + ex.Message,
+                    "Database Upgrade Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
             Application.Run(new InventoryAppContext());
         }
     }
@@ -23,18 +46,6 @@ namespace InventorySystem
 
         public InventoryAppContext()
         {
-            if (AppSettings.IsFirstRun)
-            {
-                using (var setup = new SetupFrm())
-                {
-                    if (setup.ShowDialog() != DialogResult.OK)
-                    {
-                        ExitThread();
-                        return;
-                    }
-                }
-            }
-
             ShowLogin();
         }
 

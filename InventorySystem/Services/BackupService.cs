@@ -15,7 +15,7 @@ namespace InventorySystem.Services
             string database = builder.InitialCatalog.Replace("]", "]]");
             builder.InitialCatalog = "master";
 
-            string stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+            string stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss") + "_" + Guid.NewGuid().ToString("N").Substring(0, 6);
             string backupFile = Path.Combine(Path.GetTempPath(), "Inventory_" + stamp + ".bak");
             string zipFile = Path.Combine(folder, "Inventory_" + stamp + ".zip");
 
@@ -86,25 +86,39 @@ namespace InventorySystem.Services
             string database = builder.InitialCatalog.Replace("]", "]]");
             builder.InitialCatalog = "master";
 
+            SqlConnection restoreConnection = null;
+            bool singleUserSet = false;
             try
             {
-                using (var connection = new SqlConnection(builder.ConnectionString))
-                {
-                    connection.Open();
-                    Execute(connection, "ALTER DATABASE [" + database + "] SET SINGLE_USER WITH ROLLBACK IMMEDIATE");
-                    using (var command = new SqlCommand(
-                        "RESTORE DATABASE [" + database + "] FROM DISK = @path WITH REPLACE", connection))
-                    {
-                        command.CommandTimeout = AppSettings.GetInt("CommandTimeoutSeconds", 120);
-                        command.Parameters.AddWithValue("@path", backupFile);
-                        command.ExecuteNonQuery();
-                    }
+                restoreConnection = new SqlConnection(builder.ConnectionString);
+                restoreConnection.Open();
+                Execute(restoreConnection, "ALTER DATABASE [" + database + "] SET SINGLE_USER WITH ROLLBACK IMMEDIATE");
+                singleUserSet = true;
 
-                    Execute(connection, "ALTER DATABASE [" + database + "] SET MULTI_USER");
+                using (var command = new SqlCommand(
+                    "RESTORE DATABASE [" + database + "] FROM DISK = @path WITH REPLACE", restoreConnection))
+                {
+                    command.CommandTimeout = AppSettings.GetInt("CommandTimeoutSeconds", 120);
+                    command.Parameters.AddWithValue("@path", backupFile);
+                    command.ExecuteNonQuery();
                 }
             }
             finally
             {
+                if (singleUserSet && restoreConnection != null)
+                {
+                    try
+                    {
+                        Execute(restoreConnection, "ALTER DATABASE [" + database + "] SET MULTI_USER");
+                    }
+                    catch (Exception ex)
+                    {
+                        // Best-effort recovery; keep any original restore failure as the primary error.
+                        _ = ex;
+                    }
+                }
+
+                restoreConnection?.Dispose();
                 if (File.Exists(backupFile))
                 {
                     File.Delete(backupFile);

@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using InventorySystem.Services;
@@ -15,6 +17,8 @@ namespace InventorySystem
         private readonly TextBox emailBox = new TextBox();
         private readonly ComboBox questionCombo = new ComboBox();
         private readonly TextBox answerBox = new TextBox();
+        private readonly TextBox hostBox = new TextBox();
+        private readonly TextBox fromBox = new TextBox();
         private readonly TextBox smtpBox = new TextBox();
 
         public SetupFrm()
@@ -27,7 +31,7 @@ namespace InventorySystem
             AutoScroll = true;
             BackColor = Color.White;
             Font = new Font("Segoe UI", 9F);
-            ClientSize = new Size(460, 390);
+            ClientSize = new Size(460, 530);
 
             var intro = new Label
             {
@@ -52,12 +56,14 @@ namespace InventorySystem
             }
 
             AddField("Security answer", answerBox, 274, false);
-            AddField("SMTP password for OTP email (optional)", smtpBox, 328, true);
+            AddField("SMTP host for OTP email (optional)", hostBox, 328, false);
+            AddField("SMTP from address (optional)", fromBox, 382, false);
+            AddField("SMTP password for OTP email (optional)", smtpBox, 436, true);
 
             var finish = new AntdUI.Button
             {
                 Text = "Finish setup",
-                Location = new Point(310, 360),
+                Location = new Point(310, 486),
                 Size = new Size(130, 30)
             };
             finish.Click += Finish_Click;
@@ -91,22 +97,42 @@ namespace InventorySystem
                 return;
             }
 
+            string email = emailBox.Text.Trim();
+            string smtpHost = hostBox.Text.Trim();
+            string smtpFrom = fromBox.Text.Trim();
+            if ((email.Length > 0 || smtpBox.Text.Length > 0) &&
+                (smtpHost.Length == 0 || smtpFrom.Length == 0))
+            {
+                MessageBox.Show(this,
+                    "Enter the SMTP host and from address to enable email password reset.\nOtherwise leave email and SMTP password blank.",
+                    "Setup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             try
             {
                 EnsureDatabase();
-                RunScript("01_schema.sql");
-                RunScript("03_add_audit_columns.sql");
-                RunScript("04_password_recovery.sql");
+                MigrationService.RunScript("01_schema.sql");
+                MigrationService.RunScript("03_add_audit_columns.sql");
+                MigrationService.EnsureSchema();
+
+                if (UserCount() > 0)
+                {
+                    MessageBox.Show(this,
+                        "An administrator already exists in this database. First-run setup cannot overwrite it; use Login → Forgot Password or setup.exe --reset-password.",
+                        "Setup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
 
                 CryptoService.CreateHash(answer, out string answerHash, out string answerSalt);
-                CreateAdmin(username, password, emailBox.Text.Trim(), question, answerHash, answerSalt);
+                CreateAdmin(username, password, email, question, answerHash, answerSalt);
 
                 if (smtpBox.Text.Length > 0)
                 {
                     AppSettings.SaveSmtpPassword(smtpBox.Text);
                 }
 
-                WriteConfig();
+                WriteConfig(smtpHost, smtpFrom);
                 DialogResult = DialogResult.OK;
                 Close();
             }
@@ -149,32 +175,14 @@ namespace InventorySystem
             }
         }
 
-        private static void RunScript(string fileName)
+        private static int UserCount()
         {
-            string path = Path.Combine(AppContext.BaseDirectory, "database", fileName);
-            if (!File.Exists(path))
-            {
-                throw new FileNotFoundException("Database script not found: " + fileName, path);
-            }
-
-            string script = File.ReadAllText(path);
-            string[] batches = Regex.Split(script, @"(?im)^\s*GO\s*$", RegexOptions.None, TimeSpan.FromSeconds(5));
-
             using (var connection = new SqlConnection(AppSettings.ConnectionString))
             {
                 connection.Open();
-                foreach (string batch in batches)
+                using (var command = new SqlCommand("SELECT COUNT(*) FROM dbo.Users", connection))
                 {
-                    if (string.IsNullOrWhiteSpace(batch))
-                    {
-                        continue;
-                    }
-
-                    using (var command = new SqlCommand(batch, connection))
-                    {
-                        command.CommandTimeout = AppSettings.GetInt("CommandTimeoutSeconds", 30);
-                        command.ExecuteNonQuery();
-                    }
+                    return Convert.ToInt32(command.ExecuteScalar());
                 }
             }
         }
@@ -185,7 +193,6 @@ namespace InventorySystem
             {
                 connection.Open();
                 using (var command = new SqlCommand(
-                    "IF NOT EXISTS (SELECT 1 FROM dbo.Users WHERE Username = @u) " +
                     "INSERT INTO dbo.Users (Username, Password, Role, Email, SecurityQuestion, SecurityAnswerHash, SecurityAnswerSalt) " +
                     "VALUES (@u, @p, 'Administrator', @e, @q, @h, @s)",
                     connection))
@@ -197,25 +204,27 @@ namespace InventorySystem
                     command.Parameters.AddWithValue("@q", question);
                     command.Parameters.AddWithValue("@h", answerHash);
                     command.Parameters.AddWithValue("@s", answerSalt);
-                    command.ExecuteNonQuery();
+                    if (command.ExecuteNonQuery() != 1)
+                    {
+                        throw new InvalidOperationException("The administrator account already exists; setup did not update it.");
+                    }
                 }
             }
         }
 
-        private static void WriteConfig()
+        private static void WriteConfig(string smtpHost, string smtpFrom)
         {
-            string connection = AppSettings.ConnectionString
-                .Replace("\\", "\\\\")
-                .Replace("\"", "\\\"");
+            var config = new
+            {
+                ConnectionStrings = new Dictionary<string, string>
+                {
+                    ["InventoryManagementConnection"] = AppSettings.ConnectionString
+                },
+                AppSettings = new { IsConfigured = true },
+                Smtp = new { Host = smtpHost, From = smtpFrom }
+            };
 
-            string json = "{\n" +
-                          "  \"ConnectionStrings\": {\n" +
-                          "    \"InventoryManagementConnection\": \"" + connection + "\"\n" +
-                          "  },\n" +
-                          "  \"AppSettings\": { \"IsConfigured\": true }\n" +
-                          "}\n";
-
-            AppSettings.WriteUserConfig(json);
+            AppSettings.WriteUserConfig(JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true }));
         }
     }
 }

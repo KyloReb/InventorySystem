@@ -11,14 +11,21 @@ namespace InventorySystem
         private readonly TextBox otpBox = new TextBox();
         private readonly TextBox answerBox = new TextBox();
         private readonly TextBox newPasswordBox = new TextBox();
+        private readonly TextBox confirmPasswordBox = new TextBox();
         private readonly Button sendButton = new Button();
         private readonly Button verifyOtpButton = new Button();
         private readonly Button verifyAnswerButton = new Button();
+        private readonly Button resetButton = new Button();
         private readonly Label questionLabel = new Label();
         private readonly Label timerLabel = new Label();
         private readonly Timer countdown = new Timer { Interval = 1000 };
         private readonly RecoveryService recovery = new RecoveryService();
-        private bool verified;
+        private bool otpVerified;
+        private bool answerVerified;
+        private string verifiedUsername;
+        private int? issuedOtpId;
+        private int? claimedOtpId;
+        private DateTime resendDeadline;
 
         public ForgotPasswordFrm()
         {
@@ -28,45 +35,60 @@ namespace InventorySystem
             MaximizeBox = false;
             MinimizeBox = false;
             Font = new Font("Segoe UI", 9F);
-            ClientSize = new Size(460, 360);
+            ClientSize = new Size(460, 490);
+            BackColor = Color.White;
 
-            AddField("Username", userBox, 20);
-            AddField("Email one-time code", otpBox, 74);
+            AddField("Username", userBox, 18);
+            AddField("Email one-time code", otpBox, 82);
 
             sendButton.Text = "Send code";
-            sendButton.Location = new Point(20, 102);
-            sendButton.Size = new Size(120, 28);
+            sendButton.AccessibleName = "Send code";
+            sendButton.Location = new Point(20, 140);
+            sendButton.Size = new Size(120, 30);
             sendButton.Click += Send_Click;
 
             verifyOtpButton.Text = "Verify code";
-            verifyOtpButton.Location = new Point(150, 102);
-            verifyOtpButton.Size = new Size(120, 28);
+            verifyOtpButton.AccessibleName = "Verify code";
+            verifyOtpButton.Location = new Point(150, 140);
+            verifyOtpButton.Size = new Size(120, 30);
             verifyOtpButton.Click += VerifyOtp_Click;
 
-            timerLabel.Location = new Point(280, 106);
-            timerLabel.AutoSize = true;
+            timerLabel.Location = new Point(282, 148);
+            timerLabel.Size = new Size(158, 20);
             timerLabel.ForeColor = Color.FromArgb(109, 119, 139);
 
-            questionLabel.Location = new Point(20, 146);
+            questionLabel.Location = new Point(20, 186);
             questionLabel.Size = new Size(420, 30);
-            questionLabel.ForeColor = Color.FromArgb(51, 65, 85);
+            questionLabel.ForeColor = Color.FromArgb(109, 119, 139);
+            questionLabel.Text = "Verify your emailed code to see your security question.";
 
-            AddField("Security answer", answerBox, 182);
+            AddField("Security answer", answerBox, 226, true);
 
             verifyAnswerButton.Text = "Verify answer";
-            verifyAnswerButton.Location = new Point(20, 210);
-            verifyAnswerButton.Size = new Size(130, 28);
+            verifyAnswerButton.AccessibleName = "Verify answer";
+            verifyAnswerButton.Location = new Point(20, 286);
+            verifyAnswerButton.Size = new Size(140, 30);
+            verifyAnswerButton.Enabled = false;
             verifyAnswerButton.Click += VerifyAnswer_Click;
 
-            AddField("New password", newPasswordBox, 248, true);
+            AddField("New password", newPasswordBox, 332, true);
+            AddField("Confirm new password", confirmPasswordBox, 374, true);
 
-            var resetButton = new Button
-            {
-                Text = "Set new password",
-                Location = new Point(20, 294),
-                Size = new Size(160, 32)
-            };
+            resetButton.Text = "Set new password";
+            resetButton.AccessibleName = "Set new password";
+            resetButton.Location = new Point(20, 438);
+            resetButton.Size = new Size(160, 34);
+            resetButton.Enabled = false;
             resetButton.Click += Reset_Click;
+
+            var cancelButton = new Button
+            {
+                Text = "Cancel",
+                AccessibleName = "Cancel",
+                DialogResult = DialogResult.Cancel,
+                Location = new Point(200, 438),
+                Size = new Size(110, 34)
+            };
 
             Controls.Add(sendButton);
             Controls.Add(verifyOtpButton);
@@ -74,6 +96,17 @@ namespace InventorySystem
             Controls.Add(questionLabel);
             Controls.Add(verifyAnswerButton);
             Controls.Add(resetButton);
+            Controls.Add(cancelButton);
+
+            AcceptButton = sendButton;
+            CancelButton = cancelButton;
+            otpBox.TextChanged += (s, e) =>
+            {
+                if (!otpVerified && otpBox.Text.Length > 0)
+                {
+                    AcceptButton = verifyOtpButton;
+                }
+            };
 
             countdown.Tick += Countdown_Tick;
             FormClosing += (s, e) => countdown.Stop();
@@ -81,12 +114,35 @@ namespace InventorySystem
 
         private void AddField(string caption, TextBox box, int top, bool password = false)
         {
-            var label = new Label { Text = caption, Location = new Point(20, top), AutoSize = true };
+            var label = new Label
+            {
+                Text = caption,
+                Location = new Point(20, top),
+                AutoSize = true,
+                ForeColor = Color.FromArgb(51, 65, 85)
+            };
             box.Location = new Point(20, top + 22);
             box.Size = new Size(420, 26);
             box.UseSystemPasswordChar = password;
+            box.AccessibleName = caption + " field";
             Controls.Add(label);
             Controls.Add(box);
+        }
+
+        private void ClearVerificationState()
+        {
+            otpVerified = false;
+            answerVerified = false;
+            verifiedUsername = null;
+            issuedOtpId = null;
+            claimedOtpId = null;
+            userBox.Enabled = true;
+            verifyOtpButton.Enabled = true;
+            verifyAnswerButton.Enabled = false;
+            resetButton.Enabled = false;
+            questionLabel.ForeColor = Color.FromArgb(109, 119, 139);
+            questionLabel.Text = "Verify your emailed code to see your security question.";
+            AcceptButton = sendButton;
         }
 
         private void Send_Click(object sender, EventArgs e)
@@ -98,24 +154,29 @@ namespace InventorySystem
                 return;
             }
 
+            ClearVerificationState();
             try
             {
-                questionLabel.Text = "Security question: " + recovery.GetQuestion(username);
-                recovery.SendOtp(username);
-                sendButton.Enabled = false;
-                countdown.Start();
-                timerLabel.Text = "Resend available in " + AppSettings.OtpResendSeconds + "s";
-                MessageBox.Show(this, "A code was sent to the email on file.", "Code sent", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                issuedOtpId = recovery.SendOtp(username);
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, ex.Message, "Could not send code", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                // Keep the response identical for every username and delivery outcome.
+                System.Diagnostics.Trace.TraceError("Password reset code request failed: {0}", ex.Message);
             }
+
+            resendDeadline = DateTime.Now.AddSeconds(AppSettings.OtpResendSeconds);
+            sendButton.Enabled = false;
+            countdown.Start();
+            timerLabel.Text = "Resend available in " + AppSettings.OtpResendSeconds + "s";
+            MessageBox.Show(this,
+                "If the account exists and has an email on file, a code has been sent.",
+                "Code sent", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private void Countdown_Tick(object sender, EventArgs e)
         {
-            TimeSpan remaining = recovery.ResendRemaining(userBox.Text.Trim());
+            TimeSpan remaining = resendDeadline - DateTime.Now;
             if (remaining <= TimeSpan.Zero)
             {
                 countdown.Stop();
@@ -129,41 +190,132 @@ namespace InventorySystem
 
         private void VerifyOtp_Click(object sender, EventArgs e)
         {
-            verified = recovery.VerifyOtp(userBox.Text.Trim(), otpBox.Text.Trim());
-            MessageBox.Show(this, verified ? "Code verified." : "The code is invalid, expired, or used.",
-                "Verify code", MessageBoxButtons.OK, verified ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+            string username = userBox.Text.Trim();
+            int? claimed = null;
+            try
+            {
+                if (issuedOtpId.HasValue)
+                {
+                    claimed = recovery.VerifyOtp(username, otpBox.Text.Trim(), issuedOtpId.Value);
+                }
+            }
+            catch (Exception)
+            {
+                MessageBox.Show(this, "Could not verify the code. Please try again later.",
+                    "Verify code", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            if (!claimed.HasValue)
+            {
+                ClearVerificationState();
+                MessageBox.Show(this, "The code is invalid, expired, or used.",
+                    "Verify code", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            string question;
+            try
+            {
+                question = recovery.GetQuestion(username);
+            }
+            catch (Exception)
+            {
+                MessageBox.Show(this, "Could not load the security question. Please try again later.",
+                    "Verify code", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            otpVerified = true;
+            answerVerified = false;
+            claimedOtpId = claimed;
+            verifiedUsername = username;
+            userBox.Enabled = false;
+            verifyOtpButton.Enabled = false;
+            verifyAnswerButton.Enabled = true;
+            resetButton.Enabled = false;
+            questionLabel.ForeColor = Color.FromArgb(51, 65, 85);
+            questionLabel.Text = "Security question: " +
+                (string.IsNullOrEmpty(question) ? "(no security question on file)" : question);
+            AcceptButton = verifyAnswerButton;
+            MessageBox.Show(this, "Code verified.",
+                "Verify code", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private void VerifyAnswer_Click(object sender, EventArgs e)
         {
-            verified = recovery.VerifyAnswer(userBox.Text.Trim(), answerBox.Text.Trim());
-            MessageBox.Show(this, verified ? "Answer verified." : "That answer is not correct.",
-                "Verify answer", MessageBoxButtons.OK, verified ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
-        }
-
-        private void Reset_Click(object sender, EventArgs e)
-        {
-            if (!verified)
+            if (!otpVerified || !string.Equals(userBox.Text.Trim(), verifiedUsername, StringComparison.OrdinalIgnoreCase))
             {
-                MessageBox.Show(this, "Verify the code or security answer first.", "Forgot password", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-
-            if (newPasswordBox.Text.Length == 0)
-            {
-                MessageBox.Show(this, "Enter a new password.", "Forgot password", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, "Verify your emailed code first.",
+                    "Verify answer", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
             try
             {
-                RecoveryService.SetPassword(userBox.Text.Trim(), newPasswordBox.Text);
+                answerVerified = recovery.VerifyAnswer(verifiedUsername, answerBox.Text.Trim());
+                resetButton.Enabled = otpVerified && answerVerified;
+                if (answerVerified)
+                {
+                    AcceptButton = resetButton;
+                }
+
+                MessageBox.Show(this, answerVerified ? "Answer verified." : "That answer is not correct.",
+                    "Verify answer", MessageBoxButtons.OK, answerVerified ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+            }
+            catch (Exception)
+            {
+                answerVerified = false;
+                resetButton.Enabled = false;
+                MessageBox.Show(this, "Could not verify the answer. Please try again later.",
+                    "Verify answer", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private void Reset_Click(object sender, EventArgs e)
+        {
+            if (!otpVerified || !answerVerified || !claimedOtpId.HasValue ||
+                string.IsNullOrEmpty(verifiedUsername) ||
+                !string.Equals(userBox.Text.Trim(), verifiedUsername, StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show(this, "Verify your code and security answer first.",
+                    "Forgot password", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(newPasswordBox.Text) || newPasswordBox.Text.Length < 6)
+            {
+                MessageBox.Show(this, "New password must be at least 6 non-whitespace characters.",
+                    "Forgot password", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                newPasswordBox.Focus();
+                return;
+            }
+
+            if (newPasswordBox.Text != confirmPasswordBox.Text)
+            {
+                MessageBox.Show(this, "New password and confirmation do not match.",
+                    "Forgot password", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                confirmPasswordBox.Focus();
+                confirmPasswordBox.SelectAll();
+                return;
+            }
+
+            try
+            {
+                if (!RecoveryService.SetPassword(verifiedUsername, newPasswordBox.Text, claimedOtpId.Value))
+                {
+                    MessageBox.Show(this, "Verification expired. Request a new code and try again.",
+                        "Reset failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
                 DialogResult = DialogResult.OK;
                 Close();
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                MessageBox.Show(this, ex.Message, "Reset failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(this, "Could not reset the password. Please try again later.",
+                    "Reset failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
     }

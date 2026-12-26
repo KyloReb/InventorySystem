@@ -140,6 +140,9 @@ namespace InventorySystem.Services
 
         public static bool SmtpSsl => bool.TryParse(Smtp("UseSsl", "true"), out bool result) && result;
 
+        public static bool SmtpConfigured =>
+            !string.IsNullOrWhiteSpace(Smtp("Host")) && !string.IsNullOrWhiteSpace(Smtp("From"));
+
         public static int OtpValidMinutes => SmtpInt("OtpValidMinutes", 5);
 
         public static int OtpResendSeconds => SmtpInt("OtpResendSeconds", 180);
