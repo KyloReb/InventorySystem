@@ -391,12 +391,7 @@ namespace InventorySystem.Services
                 }
             }
 
-            if (AppSettings.SmtpConfigured)
-            {
-                return false;
-            }
-
-            // Answer-only fallback when email recovery is not configured.
+            // Answer-only path (used when no OTP claim was issued).
             using (var connection = new SqlConnection(AppSettings.ConnectionString))
             {
                 connection.Open();

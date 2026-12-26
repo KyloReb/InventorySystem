@@ -15,9 +15,7 @@ namespace InventorySystem
         private readonly TextBox passwordBox = new TextBox();
         private readonly ComboBox questionCombo = new ComboBox();
         private readonly TextBox answerBox = new TextBox();
-        private readonly TextBox emailBox = new TextBox();
         private readonly AntdUI.Button finish = new AntdUI.Button();
-        private readonly bool emailRecoveryAvailable = AppSettings.SmtpConfigured;
 
         public SetupFrm()
         {
@@ -29,7 +27,7 @@ namespace InventorySystem
             AutoScroll = true;
             BackColor = Color.White;
             Font = new Font("Segoe UI", 9F);
-            ClientSize = new Size(460, emailRecoveryAvailable ? 404 : 340);
+            ClientSize = new Size(460, 376);
 
             var intro = new Label
             {
@@ -54,21 +52,8 @@ namespace InventorySystem
 
             AddField("Security answer", answerBox, 232, false);
 
-            if (emailRecoveryAvailable)
-            {
-                AddField("Your email address (optional)", emailBox, 286, false);
-                var emailHint = new Label
-                {
-                    Text = "Reset codes will be emailed here.",
-                    Location = new Point(20, 332),
-                    AutoSize = true,
-                    ForeColor = Color.FromArgb(109, 119, 139)
-                };
-                Controls.Add(emailHint);
-            }
-
             finish.Text = "Finish setup";
-            finish.Location = new Point(310, emailRecoveryAvailable ? 360 : 296);
+            finish.Location = new Point(310, 332);
             finish.Size = new Size(130, 30);
             finish.Click += Finish_Click;
 
@@ -101,8 +86,6 @@ namespace InventorySystem
                 return;
             }
 
-            string email = emailRecoveryAvailable ? emailBox.Text.Trim() : string.Empty;
-
             try
             {
                 EnsureDatabase();
@@ -119,7 +102,7 @@ namespace InventorySystem
                 }
 
                 CryptoService.CreateHash(answer, out string answerHash, out string answerSalt);
-                CreateAdmin(username, password, email, question, answerHash, answerSalt);
+                CreateAdmin(username, password, string.Empty, question, answerHash, answerSalt);
 
                 WriteConfig();
                 DialogResult = DialogResult.OK;

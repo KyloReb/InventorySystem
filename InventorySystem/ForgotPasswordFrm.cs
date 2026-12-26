@@ -36,48 +36,30 @@ namespace InventorySystem
             MaximizeBox = false;
             MinimizeBox = false;
             Font = new Font("Segoe UI", 9F);
-            ClientSize = new Size(460, 512);
+            ClientSize = new Size(460, 410);
             BackColor = Color.White;
 
             AddField("Username", userBox, 18);
-            AddField("Email one-time code", otpBox, 82);
 
-            sendButton.Text = "Send code";
-            sendButton.AccessibleName = "Send code";
-            sendButton.Location = new Point(20, 140);
-            sendButton.Size = new Size(120, 30);
-            sendButton.Click += Send_Click;
-
-            verifyOtpButton.Text = "Verify code";
-            verifyOtpButton.AccessibleName = "Verify code";
-            verifyOtpButton.Location = new Point(150, 140);
-            verifyOtpButton.Size = new Size(120, 30);
-            verifyOtpButton.Click += VerifyOtp_Click;
-
-            timerLabel.Location = new Point(282, 148);
-            timerLabel.Size = new Size(158, 20);
-            timerLabel.ForeColor = Color.FromArgb(109, 119, 139);
-
-            questionLabel.Location = new Point(20, 186);
+            questionLabel.Location = new Point(20, 82);
             questionLabel.Size = new Size(420, 30);
             questionLabel.ForeColor = Color.FromArgb(109, 119, 139);
-            questionLabel.Text = "Verify your emailed code to see your security question.";
+            questionLabel.Text = "Enter your username, then answer your security question.";
 
-            AddField("Security answer", answerBox, 226, true);
+            AddField("Security answer", answerBox, 128, true);
 
             verifyAnswerButton.Text = "Verify answer";
             verifyAnswerButton.AccessibleName = "Verify answer";
-            verifyAnswerButton.Location = new Point(20, 286);
+            verifyAnswerButton.Location = new Point(20, 190);
             verifyAnswerButton.Size = new Size(140, 30);
-            verifyAnswerButton.Enabled = false;
             verifyAnswerButton.Click += VerifyAnswer_Click;
 
-            AddField("New password", newPasswordBox, 332, true);
-            AddField("Confirm new password", confirmPasswordBox, 396, true);
+            AddField("New password", newPasswordBox, 236, true);
+            AddField("Confirm new password", confirmPasswordBox, 296, true);
 
             resetButton.Text = "Set new password";
             resetButton.AccessibleName = "Set new password";
-            resetButton.Location = new Point(20, 460);
+            resetButton.Location = new Point(20, 362);
             resetButton.Size = new Size(160, 34);
             resetButton.Enabled = false;
             resetButton.Click += Reset_Click;
@@ -87,20 +69,20 @@ namespace InventorySystem
                 Text = "Cancel",
                 AccessibleName = "Cancel",
                 DialogResult = DialogResult.Cancel,
-                Location = new Point(200, 460),
+                Location = new Point(200, 362),
                 Size = new Size(110, 34)
             };
 
-            Controls.Add(sendButton);
-            Controls.Add(verifyOtpButton);
-            Controls.Add(timerLabel);
             Controls.Add(questionLabel);
             Controls.Add(verifyAnswerButton);
             Controls.Add(resetButton);
             Controls.Add(cancelButton);
 
-            AcceptButton = sendButton;
             CancelButton = cancelButton;
+
+            // OTP controls stay constructed/wired for future re-enablement, but are not shown.
+            sendButton.Click += Send_Click;
+            verifyOtpButton.Click += VerifyOtp_Click;
             otpBox.TextChanged += (s, e) =>
             {
                 if (!otpVerified && otpBox.Text.Length > 0)
@@ -108,22 +90,12 @@ namespace InventorySystem
                     AcceptButton = verifyOtpButton;
                 }
             };
-
             countdown.Tick += Countdown_Tick;
             FormClosing += (s, e) => countdown.Stop();
 
-            answerOnlyMode = !AppSettings.SmtpConfigured;
-            if (answerOnlyMode)
-            {
-                sendButton.Enabled = false;
-                verifyOtpButton.Enabled = false;
-                otpBox.Enabled = false;
-                timerLabel.Visible = false;
-                verifyAnswerButton.Enabled = true;
-                questionLabel.Text = "Enter your username, then answer your security question.";
-                AcceptButton = verifyAnswerButton;
-                userBox.Leave += UserBox_Leave;
-            }
+            answerOnlyMode = true;
+            AcceptButton = verifyAnswerButton;
+            userBox.Leave += UserBox_Leave;
         }
 
         private void UserBox_Leave(object sender, EventArgs e)
