@@ -34,9 +34,9 @@ A **Windows Forms application** for managing supplies and assets inventory, buil
 * **Dashboard:** Four KPI cards above the grid; audit timestamps on both inventory tables.
 * **Admin Add dialog:** Floating plus button; fields adapt to Supplies/Assets, blank keys auto-generated, Quantity accepts numbers only, Location is multiline.
 * **Backup / Restore:** Menu → Backup creates a dated zip; Restore creates a backup first and replaces the database.
-* **Password recovery:** Change Password (admin), Forgot password via AuthService, emailed OTP (5-min validity, 3-min resend) or security question; `setup.exe --reset-password` changes only the password after UAC.
+* **Password recovery:** Change Password (admin), Forgot password via security question (5-attempt / 15-minute lockout); `setup.exe --reset-password` changes only the password after UAC.
 * **Modern UI:** AntdUI header (Menu → Segmented table switch → Edit → stretchable search), role in title, optional grid pager, admin-only circular plus button.
-* **Deployment:** Self-contained LocalDB installer (`setup.exe`), first-run setup, encrypted SMTP password via DPAPI.
+* **Deployment:** Self-contained LocalDB installer (`setup.exe`), first-run setup, user config under `%APPDATA%\InventorySystem`.
 
 ---
 

@@ -10,7 +10,7 @@
 2. **Unsigned installer:** Windows SmartScreen may show "Windows protected your PC" — click **More info → Run anyway**.
 3. Approve the UAC prompt (needed to install SQL Server LocalDB), choose options, and click **Install**.
 4. On the final screen, click **Finish** to install LocalDB if needed and finish setup; the app opens automatically.
-5. First launch: create the administrator username, password, and security question + answer. If email recovery was configured for this installation, you'll also see one optional **"Your email address"** field. See **Passwords and recovery** below.
+5. First launch: create the administrator username, password, and security question + answer. Click **Finish setup**.
 
 **Upgrades:** run the newer installer over the old one. Saved settings (`%APPDATA%\InventorySystem`) and the LocalDB database are preserved, and missing schema migrations are applied automatically at launch.
 
@@ -23,8 +23,8 @@ Pushing a `v*` tag runs `.github/workflows/release.yml` to build the installer a
 ## Manual client steps (without the single-file installer)
 1. Run `setup.exe` and approve the Windows UAC prompt.
 2. Open the **Inventory Management System** shortcut (if you left "Launch app when finished" checked, it opens automatically).
-3. On first launch, enter an administrator username, password, and security question + answer, plus your email address if shown. Click **Finish setup**.
-4. Use the app normally. Password recovery uses your security answer (or an emailed OTP followed by the security answer when email recovery is configured).
+3. On first launch, enter an administrator username, password, and security question + answer. Click **Finish setup**.
+4. Use the app normally. Password recovery uses your security answer.
 
 ## What setup does
 - Installs/starts LocalDB if needed.
@@ -35,8 +35,7 @@ Pushing a `v*` tag runs `.github/workflows/release.yml` to build the installer a
 ## First-run setup
 Creates the `InventoryManagement` database, runs `database\01_schema.sql` and
 `database\03_add_audit_columns.sql`, applies the recovery migrations, and creates the first Administrator account.
-On every launch, the app checks for and applies any missing recovery migrations
-(`database\04_password_recovery.sql`, `database\05_recovery_hardening.sql`, and `database\06_otp_hardening.sql`) on existing installations.
+On every launch, the app checks for and applies any missing migrations in `database\` on existing installations.
 
 ## Backups
 Menu → Backup creates a dated `.zip` in Documents\InventorySystemBackups.
@@ -46,29 +45,8 @@ Menu → Restore creates a backup of the current database first, then restores t
 ## Passwords and recovery
 - On first launch the client chooses the admin password — there is no default password to change.
 - Menu → Change Password lets the admin replace it after entering the current password.
-- **Without email recovery (default):** Login → Forgot password asks for the username and security answer, then sets a new password. Wrong answers are limited to 5 attempts with a 15-minute lockout.
-- **With email recovery (configured once by the deployer, see below):** Login → Forgot password requires an emailed one-time code (valid 5 minutes, resend after 3 minutes) followed by the security answer.
-- If all recovery options are lost, run `setup.exe --reset-password`: after UAC, enter the admin username and a new password. This changes only the password — no data is reset.
-
-## Email recovery (one-time deployer setup)
-Email recovery uses a **single app-wide sender account** — clients never enter server details. To turn it on, edit `appsettings.json` (in the installed app folder or `%APPDATA%\InventorySystem\appsettings.json`) and fill the `Smtp` section:
-
-```json
-"Smtp": {
-  "Host": "smtp.example.com",
-  "Port": 587,
-  "UseSsl": true,
-  "User": "sender@example.com",
-  "Password": "app-password",
-  "From": "sender@example.com",
-  "OtpValidMinutes": 5,
-  "OtpResendSeconds": 180
-}
-```
-
-Alternatively, store the sender password DPAPI-encrypted in `%APPDATA%\InventorySystem\smtp.dat` instead of plain text in config (when both exist, `smtp.dat` wins). For Gmail, use a Gmail **App Password**, not your normal password.
-
-Once `Host` and `From` are set, first-run setup shows one optional **"Your email address"** field; that address receives the OTP. If `Host`/`From` are left empty (template default), the email field is hidden and security-answer recovery is used.
+- Login → **Forgot password** asks for the username and security answer, then lets you set a new password (with confirmation). Wrong answers are limited to 5 attempts with a 15-minute lockout.
+- If you forget both the password and the security answer, run `setup.exe --reset-password`: after UAC, enter the admin username and a new password. This changes only the password — no data is reset.
 
 ## Important notes
 - Setup and the app must run under the same Windows account (LocalDB is per-user).
