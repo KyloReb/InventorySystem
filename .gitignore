@@ -367,3 +367,7 @@ database/02_seed.local.sql
 
 # Adversarial review artifacts
 .workspace/
+
+# Built installer output and downloaded LocalDB MSI
+dist/
+deploy/vendor/SqlLocalDB.msi

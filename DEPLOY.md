@@ -2,14 +2,25 @@
 
 ## What the client needs
 - Windows 10/11 x64. No .NET installation is required (the app is self-contained).
-- SQL Server Express LocalDB — installed once by `setup.exe` (requires local admin rights).
+- SQL Server Express LocalDB — installed once during setup (requires local admin rights).
 - No database knowledge: the app creates its database, tables, and admin account on first launch.
 
-## Building the package
-Run `scripts\publish.ps1`, then publish `deploy\SetupBootstrapper\SetupBootstrapper.csproj` into `publish\Bootstrapper`.
-Copy the bootstrapper output into `publish\ClientPackage`, put the published app in `publish\ClientPackage\app`, and place the Microsoft `SqlLocalDB.msi` beside `setup.exe`. The MSI is not bundled here (size/licensing); download it from Microsoft.
+## Installing on a user's device (single-file installer)
+1. Download `InventorySystem-Setup-<version>.exe` from GitHub Releases (or from whoever distributes it).
+2. **Unsigned installer:** Windows SmartScreen may show "Windows protected your PC" — click **More info → Run anyway**.
+3. Approve the UAC prompt (needed to install SQL Server LocalDB), choose options, and click **Install**.
+4. On the final screen, click **Finish** to install LocalDB if needed and finish setup; the app opens automatically.
+5. First launch: create the administrator username, password, security question + answer, and (for in-app password recovery) an email plus SMTP host/from. See **Passwords and recovery** below.
 
-## Client steps
+**Upgrades:** run the newer installer over the old one. Saved settings (`%APPDATA%\InventorySystem`) and the LocalDB database are preserved, and missing schema migrations are applied automatically at launch.
+
+**Uninstall:** Settings → Apps → **Inventory Management System** → Uninstall. By default your data and settings are kept; if you selected "Also remove saved settings and the local database", you'll be asked to confirm deletion of `%APPDATA%\InventorySystem` and the `MSSQLLocalDB` instance.
+
+## Building the package
+Run `scripts\publish.ps1` (publishes the self-contained app + bootstrapper into `publish\ClientPackage`). Place the Microsoft `SqlLocalDB.msi` beside `setup.exe` (the release workflow downloads the pinned 53 MB MSI automatically). With Inno Setup 6 installed and the MSI present, `scripts\publish.ps1` also compiles `deploy\installer\InventorySystem.iss` into `dist\InventorySystem-Setup-<version>.exe`.
+Pushing a `v*` tag runs `.github/workflows/release.yml` to build the installer and publish a GitHub Release with checksums.
+
+## Manual client steps (without the single-file installer)
 1. Run `setup.exe` and approve the Windows UAC prompt.
 2. Open the **Inventory Management System** shortcut (if you left "Launch app when finished" checked, it opens automatically).
 3. On first launch, enter an administrator username, password, and security question + answer. To enable in-app password recovery, also enter an email, SMTP host, SMTP from address, and (if required by your mail server) SMTP password. Click **Finish setup**.

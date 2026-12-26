@@ -1,0 +1,54 @@
+name: Release installer
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Download pinned SQL Server LocalDB MSI
+        shell: pwsh
+        run: |
+          $url = 'https://download.microsoft.com/download/7/c/1/7c14e92e-bdcb-4f89-b7cf-93543e7112d1/SqlLocalDB.msi'
+          $expected = ((Get-Content deploy/vendor/sqlocaldb.sha256 | Where-Object { $_ -match '^[0-9a-f]{64}' }) -split '\s+')[0]
+          $out = Join-Path $env:RUNNER_TEMP 'SqlLocalDB.msi'
+          Invoke-WebRequest -Uri $url -OutFile $out
+          $actual = (Get-FileHash $out -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "SqlLocalDB.msi SHA256 mismatch: $actual" }
+          New-Item -ItemType Directory -Force deploy/vendor | Out-Null
+          Copy-Item $out deploy/vendor/SqlLocalDB.msi -Force
+
+      - name: Publish app, bootstrapper, and Inno installer
+        run: powershell -NoProfile -File scripts/publish.ps1
+
+      - name: Create checksums
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem dist/InventorySystem-Setup-*.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Installer was not produced in dist/.' }
+          $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($exe.Name)" | Out-File -Encoding utf8 dist/checksums.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/InventorySystem-Setup-*.exe
+            dist/checksums.txt
+            DEPLOY.md
+          generate_release_notes: true

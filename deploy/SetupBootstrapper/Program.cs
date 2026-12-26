@@ -34,7 +34,7 @@ internal static class Installer
                 throw new FileNotFoundException("SqlLocalDB.msi must be placed beside setup.exe.", msi);
             }
 
-            int code = Run("msiexec", "/i \"" + msi + "\" /qn /norestart", true);
+            int code = Run("msiexec", "/i \"" + msi + "\" IACCEPTSQLLOCALDBLICENSETERMS=YES /qn /norestart", true);
             if (code != 0)
             {
                 throw new InvalidOperationException("LocalDB installation failed with exit code " + code + ".");

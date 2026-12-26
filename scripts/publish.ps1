@@ -30,5 +30,18 @@ New-Item -ItemType Directory -Force -Path (Join-Path $package 'app') | Out-Null
 Copy-Item (Join-Path $out '*') (Join-Path $package 'app') -Recurse -Force
 Copy-Item (Join-Path $root 'DEPLOY.md') (Join-Path $package 'DEPLOY.md') -Force
 
+$localDbMsi = Join-Path $root 'deploy\vendor\SqlLocalDB.msi'
+if (Test-Path $localDbMsi) {
+    Copy-Item $localDbMsi $package -Force
+}
+
+$iscc = @($env:INNO_ISCC, 'C:\Program Files (x86)\Inno Setup 6\iscc.exe', 'C:\Program Files\Inno Setup 6\iscc.exe', 'E:\OpenCode\InnoSetup6\iscc.exe') |
+    Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+if ($iscc -and (Test-Path (Join-Path $package 'SqlLocalDB.msi'))) {
+    $version = ([xml](Get-Content (Join-Path $root 'InventorySystem\InventorySystem.csproj') -Raw)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+    & $iscc ("/DMyAppVersion=$version") (Join-Path $root 'deploy\installer\InventorySystem.iss')
+    if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installer build failed.' }
+}
+
 Write-Output "Published app: $out"
 Write-Output "Client package: $package (place SqlLocalDB.msi beside setup.exe)"
