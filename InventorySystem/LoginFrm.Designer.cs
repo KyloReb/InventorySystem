@@ -37,7 +37,7 @@
             this.titleLbl = new System.Windows.Forms.Label();
             this.statusStrip1 = new System.Windows.Forms.StatusStrip();
             this.toolStripProgressBar1 = new System.Windows.Forms.ToolStripProgressBar();
-            this.lblForgotPassword = new System.Windows.Forms.Label();
+            this.lblForgotPassword = new System.Windows.Forms.LinkLabel();
             this.statusStrip1.SuspendLayout();
             this.SuspendLayout();
             // 
@@ -140,15 +140,17 @@
             // lblForgotPassword
             // 
             this.lblForgotPassword.AutoSize = true;
-            this.lblForgotPassword.Cursor = System.Windows.Forms.Cursors.Hand;
-            this.lblForgotPassword.Font = new System.Drawing.Font("Microsoft Sans Serif", 8F, ((System.Drawing.FontStyle)((System.Drawing.FontStyle.Bold | System.Drawing.FontStyle.Underline))), System.Drawing.GraphicsUnit.Point, ((byte)(0)));
-            this.lblForgotPassword.ForeColor = System.Drawing.Color.Firebrick;
+            this.lblForgotPassword.Font = new System.Drawing.Font("Microsoft Sans Serif", 8F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.lblForgotPassword.LinkColor = System.Drawing.Color.Firebrick;
             this.lblForgotPassword.Location = new System.Drawing.Point(570, 318);
             this.lblForgotPassword.Name = "lblForgotPassword";
             this.lblForgotPassword.Size = new System.Drawing.Size(154, 20);
             this.lblForgotPassword.TabIndex = 8;
+            this.lblForgotPassword.TabStop = true;
+            this.lblForgotPassword.AccessibleRole = System.Windows.Forms.AccessibleRole.Link;
             this.lblForgotPassword.Text = "Forgot Password?";
-            this.lblForgotPassword.Click += new System.EventHandler(this.lblForgotPassword_Click);
+            this.lblForgotPassword.LinkArea = new System.Windows.Forms.LinkArea(0, this.lblForgotPassword.Text.Length);
+            this.lblForgotPassword.LinkClicked += new System.Windows.Forms.LinkLabelLinkClickedEventHandler(this.lblForgotPassword_LinkClicked);
             // 
             // LoginFrm
             // 
@@ -186,6 +188,6 @@
         private System.Windows.Forms.Label titleLbl;
         private System.Windows.Forms.StatusStrip statusStrip1;
         private System.Windows.Forms.ToolStripProgressBar toolStripProgressBar1;
-        private System.Windows.Forms.Label lblForgotPassword;
+        private System.Windows.Forms.LinkLabel lblForgotPassword;
     }
 }

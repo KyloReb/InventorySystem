@@ -20,7 +20,7 @@ Copy-Item (Join-Path $root 'DEPLOY.md') (Join-Path $out 'DEPLOY.md') -Force
 Copy-Item (Join-Path $root 'README.md') (Join-Path $out 'README.md') -Force
 
 New-Item -ItemType Directory -Force -Path (Join-Path $out 'database') | Out-Null
-foreach ($script in @('01_schema.sql', '03_add_audit_columns.sql', '04_password_recovery.sql')) {
+foreach ($script in @('01_schema.sql', '03_add_audit_columns.sql', '04_password_recovery.sql', '05_recovery_hardening.sql', '06_otp_hardening.sql')) {
     Copy-Item (Join-Path $root ('database\' + $script)) (Join-Path $out ('database\' + $script)) -Force
 }
 

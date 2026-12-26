@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Data;
@@ -32,29 +32,7 @@ namespace InventorySystem
             ConfigurePasswordField();
             ConfigureEnterKeyBehavior();
             ConfigureProgressBar();
-            ConfigureForgotPasswordLabel();
-            ConfigureForgotPassword();
-        }
-
-        private void ConfigureForgotPassword()
-        {
-            var link = new Button
-            {
-                Text = "Forgot password (OTP / security question)",
-                Location = new Point(176, 424),
-                Size = new Size(468, 26),
-                FlatStyle = FlatStyle.Flat,
-                ForeColor = Color.FromArgb(22, 119, 255)
-            };
-            link.FlatAppearance.BorderSize = 0;
-            link.Click += (s, e) =>
-            {
-                using (var dialog = new ForgotPasswordFrm())
-                {
-                    dialog.ShowDialog(this);
-                }
-            };
-            Controls.Add(link);
+            lblForgotPassword.TabStop = true;
         }
 
         private void InitializeServices()
@@ -110,12 +88,6 @@ namespace InventorySystem
             toolStripProgressBar1.Margin = new Padding(50, 3, 50, 3);
             toolStripProgressBar1.Width = 600; // Adjust based on your form size
             toolStripProgressBar1.Visible = false;
-        }
-
-        private void ConfigureForgotPasswordLabel()
-        {
-            // Ensure the label has hand cursor to indicate it's clickable
-            lblForgotPassword.Cursor = Cursors.Hand;
         }
 
         private void TextBox_KeyDown(object sender, KeyEventArgs e)
@@ -223,186 +195,18 @@ namespace InventorySystem
             });
         }
 
-        private async void lblForgotPassword_Click(object sender, EventArgs e)
+        private void lblForgotPassword_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
+        {
+            lblForgotPassword_Click(sender, EventArgs.Empty);
+        }
+
+        private void lblForgotPassword_Click(object sender, EventArgs e)
         {
             if (isLoading) return;
 
-            await ShowForgotPasswordDialogAsync();
-        }
-
-        private async Task ShowForgotPasswordDialogAsync()
-        {
-            try
+            using (var dialog = new ForgotPasswordFrm())
             {
-                using (var dialog = new Form()
-                {
-                    Width = 500,
-                    Height = 400,
-                    Text = "Change Password",
-                    StartPosition = FormStartPosition.CenterParent,
-                    FormBorderStyle = FormBorderStyle.FixedDialog,
-                    MaximizeBox = false,
-                    MinimizeBox = false
-                })
-                {
-                    // Create controls for the dialog
-                    var lblUsername = new Label() { Text = "Username:", Left = 20, Top = 20, Width = 150, Font = new Font("Microsoft Sans Serif", 10F) };
-                    var txtUsername = new TextBox() { Left = 180, Top = 20, Width = 280, Font = new Font("Microsoft Sans Serif", 10F) };
-
-                    var lblCurrentPassword = new Label() { Text = "Current Password:", Left = 20, Top = 70, Width = 150, Font = new Font("Microsoft Sans Serif", 10F) };
-                    var txtCurrentPassword = new TextBox() { Left = 180, Top = 70, Width = 280, Font = new Font("Microsoft Sans Serif", 10F), UseSystemPasswordChar = true };
-
-                    var lblNewPassword = new Label() { Text = "New Password:", Left = 20, Top = 120, Width = 150, Font = new Font("Microsoft Sans Serif", 10F) };
-                    var txtNewPassword = new TextBox() { Left = 180, Top = 120, Width = 280, Font = new Font("Microsoft Sans Serif", 10F), UseSystemPasswordChar = true };
-
-                    var lblConfirmPassword = new Label() { Text = "Confirm Password:", Left = 20, Top = 170, Width = 150, Font = new Font("Microsoft Sans Serif", 10F) };
-                    var txtConfirmPassword = new TextBox() { Left = 180, Top = 170, Width = 280, Font = new Font("Microsoft Sans Serif", 10F), UseSystemPasswordChar = true };
-
-                    var btnChange = new Button() { Text = "Change Password", Left = 180, Top = 230, Width = 120, Font = new Font("Microsoft Sans Serif", 10F, FontStyle.Bold) };
-                    var btnCancel = new Button() { Text = "Cancel", Left = 320, Top = 230, Width = 80, Font = new Font("Microsoft Sans Serif", 10F) };
-
-                    var lblMessage = new Label() { Left = 20, Top = 280, Width = 440, Height = 50, ForeColor = Color.Red, Font = new Font("Microsoft Sans Serif", 9F) };
-
-                    // Add controls to dialog
-                    dialog.Controls.AddRange(new Control[] {
-                        lblUsername, txtUsername,
-                        lblCurrentPassword, txtCurrentPassword,
-                        lblNewPassword, txtNewPassword,
-                        lblConfirmPassword, txtConfirmPassword,
-                        btnChange, btnCancel, lblMessage
-                    });
-
-                    // Create a TaskCompletionSource to handle the dialog result asynchronously
-                    var tcs = new TaskCompletionSource<DialogResult>();
-
-                    // Set up event handlers
-                    btnChange.Click += async (s, ev) =>
-                    {
-                        await HandlePasswordChangeAsync(txtUsername, txtCurrentPassword, txtNewPassword, txtConfirmPassword, lblMessage, dialog, tcs);
-                    };
-
-                    btnCancel.Click += (s, ev) =>
-                    {
-                        dialog.DialogResult = DialogResult.Cancel;
-                        tcs.TrySetResult(DialogResult.Cancel);
-                    };
-
-                    // Handle form closing
-                    dialog.FormClosed += (s, ev) =>
-                    {
-                        tcs.TrySetResult(dialog.DialogResult);
-                    };
-
-                    // Set default button and accept/close behaviors
-                    dialog.AcceptButton = btnChange;
-                    dialog.CancelButton = btnCancel;
-
-                    // Show dialog
-                    dialog.Show(this);
-
-                    // Wait for the dialog to complete asynchronously
-                    var result = await tcs.Task;
-
-                    if (result == DialogResult.OK)
-                    {
-                        MessageBox.Show("Password changed successfully!", "Success",
-                            MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Error showing password change dialog: {ex.Message}", "Error",
-                    MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-        }
-
-        private async Task HandlePasswordChangeAsync(TextBox txtUsername, TextBox txtCurrentPassword,
-            TextBox txtNewPassword, TextBox txtConfirmPassword, Label lblMessage, Form dialog, TaskCompletionSource<DialogResult> tcs)
-        {
-            try
-            {
-                // Clear previous messages
-                lblMessage.Text = "";
-                lblMessage.ForeColor = Color.Red;
-
-                // Validate inputs
-                string username = txtUsername.Text.Trim();
-                string currentPassword = txtCurrentPassword.Text;
-                string newPassword = txtNewPassword.Text;
-                string confirmPassword = txtConfirmPassword.Text;
-
-                if (string.IsNullOrEmpty(username))
-                {
-                    lblMessage.Text = "Username is required.";
-                    return;
-                }
-
-                if (string.IsNullOrEmpty(currentPassword))
-                {
-                    lblMessage.Text = "Current password is required.";
-                    return;
-                }
-
-                if (string.IsNullOrEmpty(newPassword))
-                {
-                    lblMessage.Text = "New password is required.";
-                    return;
-                }
-
-                if (newPassword != confirmPassword)
-                {
-                    lblMessage.Text = "New password and confirmation do not match.";
-                    return;
-                }
-
-                if (newPassword.Length < 4)
-                {
-                    lblMessage.Text = "New password must be at least 4 characters long.";
-                    return;
-                }
-
-                // Use AuthService to change password
-                if (_authService == null)
-                {
-                    lblMessage.Text = "Authentication service is not available.";
-                    return;
-                }
-
-                // Show loading state
-                await SetLoadingStateAsync(true);
-
-                try
-                {
-                    // Perform password change asynchronously on background thread
-                    bool success = await Task.Run(() =>
-                        _authService.ChangeUserPassword(username, currentPassword, newPassword));
-
-                    if (success)
-                    {
-                        lblMessage.ForeColor = Color.Green;
-                        lblMessage.Text = "Password changed successfully!";
-
-                        // Close dialog after successful change with delay
-                        await Task.Delay(1000);
-                        dialog.DialogResult = DialogResult.OK;
-                        tcs.TrySetResult(DialogResult.OK);
-                        dialog.Close();
-                    }
-                    else
-                    {
-                        lblMessage.Text = "Failed to change password. Please check your current password.";
-                    }
-                }
-                finally
-                {
-                    await SetLoadingStateAsync(false);
-                }
-            }
-            catch (Exception ex)
-            {
-                await SetLoadingStateAsync(false);
-                lblMessage.Text = $"Error: {ex.Message}";
+                dialog.ShowDialog(this);
             }
         }
 

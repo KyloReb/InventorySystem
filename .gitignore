@@ -364,3 +364,6 @@ FodyWeavers.xsd
 
 # Local database seed with plaintext credentials
 database/02_seed.local.sql
+
+# Adversarial review artifacts
+.workspace/
