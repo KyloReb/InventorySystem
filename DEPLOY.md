@@ -10,7 +10,7 @@
 2. **Unsigned installer:** Windows SmartScreen may show "Windows protected your PC" — click **More info → Run anyway**.
 3. Approve the UAC prompt (needed to install SQL Server LocalDB), choose options, and click **Install**.
 4. On the final screen, click **Finish** to install LocalDB if needed and finish setup; the app opens automatically.
-5. First launch: create the administrator username, password, security question + answer, and (for in-app password recovery) an email plus SMTP host/from. See **Passwords and recovery** below.
+5. First launch: create the administrator username, password, and security question + answer. If email recovery was configured for this installation, you'll also see one optional **"Your email address"** field. See **Passwords and recovery** below.
 
 **Upgrades:** run the newer installer over the old one. Saved settings (`%APPDATA%\InventorySystem`) and the LocalDB database are preserved, and missing schema migrations are applied automatically at launch.
 
@@ -23,8 +23,8 @@ Pushing a `v*` tag runs `.github/workflows/release.yml` to build the installer a
 ## Manual client steps (without the single-file installer)
 1. Run `setup.exe` and approve the Windows UAC prompt.
 2. Open the **Inventory Management System** shortcut (if you left "Launch app when finished" checked, it opens automatically).
-3. On first launch, enter an administrator username, password, and security question + answer. To enable in-app password recovery, also enter an email, SMTP host, SMTP from address, and (if required by your mail server) SMTP password. Click **Finish setup**.
-4. Use the app normally. Recovery is OTP-first: a verified emailed code is required before the security question is shown and a new password can be set. If email/SMTP are skipped, use `setup.exe --reset-password` to recover.
+3. On first launch, enter an administrator username, password, and security question + answer, plus your email address if shown. Click **Finish setup**.
+4. Use the app normally. Password recovery uses your security answer (or an emailed OTP followed by the security answer when email recovery is configured).
 
 ## What setup does
 - Installs/starts LocalDB if needed.
@@ -46,10 +46,29 @@ Menu → Restore creates a backup of the current database first, then restores t
 ## Passwords and recovery
 - On first launch the client chooses the admin password — there is no default password to change.
 - Menu → Change Password lets the admin replace it after entering the current password.
-- Login → Forgot password uses OTP-first recovery: request an emailed one-time code (valid 5 minutes, resend after 3 minutes), verify it, then confirm your security question/answer and set a new password.
-- Email and SMTP host/from are required for in-app recovery. If they are skipped, OTP cannot be delivered; use `setup.exe --reset-password` instead.
-- The SMTP password is encrypted with Windows DPAPI under the current Windows account. If the account changes, re-enter it during first-run setup (or delete `%APPDATA%\InventorySystem\smtp.dat`).
+- **Without email recovery (default):** Login → Forgot password asks for the username and security answer, then sets a new password. Wrong answers are limited to 5 attempts with a 15-minute lockout.
+- **With email recovery (configured once by the deployer, see below):** Login → Forgot password requires an emailed one-time code (valid 5 minutes, resend after 3 minutes) followed by the security answer.
 - If all recovery options are lost, run `setup.exe --reset-password`: after UAC, enter the admin username and a new password. This changes only the password — no data is reset.
+
+## Email recovery (one-time deployer setup)
+Email recovery uses a **single app-wide sender account** — clients never enter server details. To turn it on, edit `appsettings.json` (in the installed app folder or `%APPDATA%\InventorySystem\appsettings.json`) and fill the `Smtp` section:
+
+```json
+"Smtp": {
+  "Host": "smtp.example.com",
+  "Port": 587,
+  "UseSsl": true,
+  "User": "sender@example.com",
+  "Password": "app-password",
+  "From": "sender@example.com",
+  "OtpValidMinutes": 5,
+  "OtpResendSeconds": 180
+}
+```
+
+Alternatively, store the sender password DPAPI-encrypted in `%APPDATA%\InventorySystem\smtp.dat` instead of plain text in config (when both exist, `smtp.dat` wins). For Gmail, use a Gmail **App Password**, not your normal password.
+
+Once `Host` and `From` are set, first-run setup shows one optional **"Your email address"** field; that address receives the OTP. If `Host`/`From` are left empty (template default), the email field is hidden and security-answer recovery is used.
 
 ## Important notes
 - Setup and the app must run under the same Windows account (LocalDB is per-user).

@@ -156,21 +156,21 @@ namespace InventorySystem.Services
         {
             get
             {
-                if (!File.Exists(SmtpPasswordFile))
+                if (File.Exists(SmtpPasswordFile))
                 {
-                    return string.Empty;
+                    try
+                    {
+                        byte[] encrypted = Convert.FromBase64String(File.ReadAllText(SmtpPasswordFile));
+                        byte[] plain = ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser);
+                        return System.Text.Encoding.UTF8.GetString(plain);
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Trace.TraceError("Could not read DPAPI SMTP password: {0}", ex.Message);
+                    }
                 }
 
-                try
-                {
-                    byte[] encrypted = Convert.FromBase64String(File.ReadAllText(SmtpPasswordFile));
-                    byte[] plain = ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser);
-                    return System.Text.Encoding.UTF8.GetString(plain);
-                }
-                catch
-                {
-                    return string.Empty;
-                }
+                return Smtp("Password");
             }
         }
 

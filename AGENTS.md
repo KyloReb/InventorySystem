@@ -31,7 +31,7 @@ Build: `dotnet build InventorySystem/InventorySystem.csproj -c Debug` (baseline:
 - `Dashboard` — `LowStockThreshold` (default `10`), used by `DashboardService` for the Supplies low-stock card.
 - `Grid` — `PageSize` (default `50`), used by the auto-hiding grid pager.
 - `Audit` — column names and `DateTimeFormat` for the read-only `DateAdded`/`LastEdited` grid columns.
-- `Smtp` — host/port/SSL/user/from, `OtpValidMinutes` (5), `OtpResendSeconds` (180). SMTP password is DPAPI-encrypted in `%APPDATA%\InventorySystem\smtp.dat`.
+- `Smtp` — host/port/SSL/user/from, `OtpValidMinutes` (5), `OtpResendSeconds` (180). SMTP password is DPAPI-encrypted in `%APPDATA%\InventorySystem\smtp.dat` (or `Smtp:Password` in config for deployment).
 - `AppSettings:SecurityQuestions` — fixed list offered during first-run setup.
 
 Prefer adding new configurable values there with a default in `AppSettings.cs`; avoid hardcoded literals.
