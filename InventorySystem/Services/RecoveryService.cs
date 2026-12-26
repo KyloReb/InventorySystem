@@ -337,54 +337,75 @@ namespace InventorySystem.Services
             }
         }
 
-        public static bool SetPassword(string username, string password, int otpId)
+        public static bool SetPassword(string username, string password, int? otpId)
         {
-            DateTime now = DateTime.Now;
+            if (otpId.HasValue && AppSettings.SmtpConfigured)
+            {
+                DateTime now = DateTime.Now;
+                using (var connection = new SqlConnection(AppSettings.ConnectionString))
+                {
+                    connection.Open();
+                    using (var transaction = connection.BeginTransaction(IsolationLevel.Serializable))
+                    {
+                        using (var check = new SqlCommand(
+                            "SELECT Username FROM dbo.PasswordResets WITH (UPDLOCK, HOLDLOCK) " +
+                            "WHERE Id = @id AND Used = 1 AND ConsumedAt IS NULL AND ExpiresAt >= @now",
+                            connection, transaction))
+                        {
+                            check.Parameters.AddWithValue("@id", otpId.Value);
+                            check.Parameters.AddWithValue("@now", now);
+                            object owner = check.ExecuteScalar();
+                            if (owner == null ||
+                                !string.Equals(owner.ToString(), username, StringComparison.OrdinalIgnoreCase))
+                            {
+                                return false;
+                            }
+                        }
+
+                        using (var update = new SqlCommand(
+                            "UPDATE dbo.Users SET Password = @p WHERE Username = @u", connection, transaction))
+                        {
+                            update.Parameters.AddWithValue("@p", password);
+                            update.Parameters.AddWithValue("@u", username);
+                            if (update.ExecuteNonQuery() != 1)
+                            {
+                                return false;
+                            }
+                        }
+
+                        using (var consume = new SqlCommand(
+                            "UPDATE dbo.PasswordResets SET ConsumedAt = @now " +
+                            "WHERE Id = @id AND Used = 1 AND ConsumedAt IS NULL", connection, transaction))
+                        {
+                            consume.Parameters.AddWithValue("@now", now);
+                            consume.Parameters.AddWithValue("@id", otpId.Value);
+                            if (consume.ExecuteNonQuery() != 1)
+                            {
+                                return false;
+                            }
+                        }
+
+                        transaction.Commit();
+                        return true;
+                    }
+                }
+            }
+
+            if (AppSettings.SmtpConfigured)
+            {
+                return false;
+            }
+
+            // Answer-only fallback when email recovery is not configured.
             using (var connection = new SqlConnection(AppSettings.ConnectionString))
             {
                 connection.Open();
-                using (var transaction = connection.BeginTransaction(IsolationLevel.Serializable))
+                using (var command = new SqlCommand(
+                    "UPDATE dbo.Users WITH (UPDLOCK, HOLDLOCK) SET Password = @p WHERE Username = @u", connection))
                 {
-                    using (var check = new SqlCommand(
-                        "SELECT Username FROM dbo.PasswordResets WITH (UPDLOCK, HOLDLOCK) " +
-                        "WHERE Id = @id AND Used = 1 AND ConsumedAt IS NULL AND ExpiresAt >= @now",
-                        connection, transaction))
-                    {
-                        check.Parameters.AddWithValue("@id", otpId);
-                        check.Parameters.AddWithValue("@now", now);
-                        object owner = check.ExecuteScalar();
-                        if (owner == null ||
-                            !string.Equals(owner.ToString(), username, StringComparison.OrdinalIgnoreCase))
-                        {
-                            return false;
-                        }
-                    }
-
-                    using (var update = new SqlCommand(
-                        "UPDATE dbo.Users SET Password = @p WHERE Username = @u", connection, transaction))
-                    {
-                        update.Parameters.AddWithValue("@p", password);
-                        update.Parameters.AddWithValue("@u", username);
-                        if (update.ExecuteNonQuery() != 1)
-                        {
-                            return false;
-                        }
-                    }
-
-                    using (var consume = new SqlCommand(
-                        "UPDATE dbo.PasswordResets SET ConsumedAt = @now " +
-                        "WHERE Id = @id AND Used = 1 AND ConsumedAt IS NULL", connection, transaction))
-                    {
-                        consume.Parameters.AddWithValue("@now", now);
-                        consume.Parameters.AddWithValue("@id", otpId);
-                        if (consume.ExecuteNonQuery() != 1)
-                        {
-                            return false;
-                        }
-                    }
-
-                    transaction.Commit();
-                    return true;
+                    command.Parameters.AddWithValue("@p", password);
+                    command.Parameters.AddWithValue("@u", username);
+                    return command.ExecuteNonQuery() == 1;
                 }
             }
         }

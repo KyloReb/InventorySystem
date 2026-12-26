@@ -18,6 +18,7 @@ namespace InventorySystem
         private LoggingService _loggingService;
         private AuthService _authService;
         private bool isLoading = false;
+        private bool forgotDialogOpen = false;
 
         public static string CurrentUsername { get; private set; }
         public static string CurrentRole { get; private set; }
@@ -202,11 +203,19 @@ namespace InventorySystem
 
         private void lblForgotPassword_Click(object sender, EventArgs e)
         {
-            if (isLoading) return;
+            if (isLoading || forgotDialogOpen) return;
 
-            using (var dialog = new ForgotPasswordFrm())
+            forgotDialogOpen = true;
+            try
             {
-                dialog.ShowDialog(this);
+                using (var dialog = new ForgotPasswordFrm())
+                {
+                    dialog.ShowDialog(this);
+                }
+            }
+            finally
+            {
+                forgotDialogOpen = false;
             }
         }
 

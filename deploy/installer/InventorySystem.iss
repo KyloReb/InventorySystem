@@ -51,6 +51,10 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\app\InventorySystem.exe"; T
 [Run]
 Filename: "{app}\setup.exe"; Description: "Install SQL Server LocalDB if needed and finish setup"; Flags: postinstall skipifsilent
 
+[UninstallDelete]
+; setup.exe copies app\* into {app} root; remove those leftovers too.
+Type: filesandordirs; Name: "{app}\*"
+
 [Code]
 procedure CurStepChanged(CurStep: TSetupStep);
 var

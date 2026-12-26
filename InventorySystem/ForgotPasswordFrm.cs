@@ -20,6 +20,7 @@ namespace InventorySystem
         private readonly Label timerLabel = new Label();
         private readonly Timer countdown = new Timer { Interval = 1000 };
         private readonly RecoveryService recovery = new RecoveryService();
+        private readonly bool answerOnlyMode;
         private bool otpVerified;
         private bool answerVerified;
         private string verifiedUsername;
@@ -110,6 +111,45 @@ namespace InventorySystem
 
             countdown.Tick += Countdown_Tick;
             FormClosing += (s, e) => countdown.Stop();
+
+            answerOnlyMode = !AppSettings.SmtpConfigured;
+            if (answerOnlyMode)
+            {
+                sendButton.Enabled = false;
+                verifyOtpButton.Enabled = false;
+                otpBox.Enabled = false;
+                timerLabel.Visible = false;
+                verifyAnswerButton.Enabled = true;
+                questionLabel.Text = "Enter your username, then answer your security question.";
+                AcceptButton = verifyAnswerButton;
+                userBox.Leave += UserBox_Leave;
+            }
+        }
+
+        private void UserBox_Leave(object sender, EventArgs e)
+        {
+            if (!answerOnlyMode)
+            {
+                return;
+            }
+
+            string username = userBox.Text.Trim();
+            if (username.Length == 0)
+            {
+                return;
+            }
+
+            try
+            {
+                string question = recovery.GetQuestion(username);
+                questionLabel.ForeColor = Color.FromArgb(51, 65, 85);
+                questionLabel.Text = "Security question: " +
+                    (string.IsNullOrEmpty(question) ? "(no security question on file)" : question);
+            }
+            catch (Exception)
+            {
+                questionLabel.Text = "Enter your username, then answer your security question.";
+            }
         }
 
         private void AddField(string caption, TextBox box, int top, bool password = false)
@@ -137,12 +177,14 @@ namespace InventorySystem
             issuedOtpId = null;
             claimedOtpId = null;
             userBox.Enabled = true;
-            verifyOtpButton.Enabled = true;
-            verifyAnswerButton.Enabled = false;
+            verifyOtpButton.Enabled = !answerOnlyMode;
+            verifyAnswerButton.Enabled = answerOnlyMode;
             resetButton.Enabled = false;
             questionLabel.ForeColor = Color.FromArgb(109, 119, 139);
-            questionLabel.Text = "Verify your emailed code to see your security question.";
-            AcceptButton = sendButton;
+            questionLabel.Text = answerOnlyMode
+                ? "Enter your username, then answer your security question."
+                : "Verify your emailed code to see your security question.";
+            AcceptButton = answerOnlyMode ? verifyAnswerButton : sendButton;
         }
 
         private void Send_Click(object sender, EventArgs e)
@@ -244,6 +286,41 @@ namespace InventorySystem
 
         private void VerifyAnswer_Click(object sender, EventArgs e)
         {
+            if (answerOnlyMode)
+            {
+                string username = userBox.Text.Trim();
+                if (username.Length == 0)
+                {
+                    MessageBox.Show(this, "Enter your username first.", "Verify answer", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                bool isValid;
+                try
+                {
+                    isValid = recovery.VerifyAnswer(username, answerBox.Text.Trim());
+                }
+                catch (Exception)
+                {
+                    MessageBox.Show(this, "Could not verify the answer. Please try again later.",
+                        "Verify answer", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+
+                answerVerified = isValid;
+                verifiedUsername = isValid ? username : null;
+                userBox.Enabled = !isValid;
+                resetButton.Enabled = isValid;
+                if (isValid)
+                {
+                    AcceptButton = resetButton;
+                }
+
+                MessageBox.Show(this, isValid ? "Answer verified." : "That answer is not correct.",
+                    "Verify answer", MessageBoxButtons.OK, isValid ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+                return;
+            }
+
             if (!otpVerified || !string.Equals(userBox.Text.Trim(), verifiedUsername, StringComparison.OrdinalIgnoreCase))
             {
                 MessageBox.Show(this, "Verify your emailed code first.",
@@ -274,11 +351,15 @@ namespace InventorySystem
 
         private void Reset_Click(object sender, EventArgs e)
         {
-            if (!otpVerified || !answerVerified || !claimedOtpId.HasValue ||
-                string.IsNullOrEmpty(verifiedUsername) ||
+            bool authorized = answerOnlyMode
+                ? answerVerified && !string.IsNullOrEmpty(verifiedUsername)
+                : otpVerified && answerVerified && claimedOtpId.HasValue && !string.IsNullOrEmpty(verifiedUsername);
+            if (!authorized ||
                 !string.Equals(userBox.Text.Trim(), verifiedUsername, StringComparison.OrdinalIgnoreCase))
             {
-                MessageBox.Show(this, "Verify your code and security answer first.",
+                MessageBox.Show(this, answerOnlyMode
+                        ? "Verify your security answer first."
+                        : "Verify your code and security answer first.",
                     "Forgot password", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
@@ -302,9 +383,11 @@ namespace InventorySystem
 
             try
             {
-                if (!RecoveryService.SetPassword(verifiedUsername, newPasswordBox.Text, claimedOtpId.Value))
+                if (!RecoveryService.SetPassword(verifiedUsername, newPasswordBox.Text, claimedOtpId))
                 {
-                    MessageBox.Show(this, "Verification expired. Request a new code and try again.",
+                    MessageBox.Show(this, answerOnlyMode
+                            ? "Could not reset the password. Please try again."
+                            : "Verification expired. Request a new code and try again.",
                         "Reset failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }

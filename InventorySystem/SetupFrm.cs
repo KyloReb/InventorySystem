@@ -14,12 +14,14 @@ namespace InventorySystem
     {
         private readonly TextBox userBox = new TextBox();
         private readonly TextBox passwordBox = new TextBox();
-        private readonly TextBox emailBox = new TextBox();
         private readonly ComboBox questionCombo = new ComboBox();
         private readonly TextBox answerBox = new TextBox();
+        private readonly CheckBox emailCheck = new CheckBox();
+        private readonly TextBox emailBox = new TextBox();
         private readonly TextBox hostBox = new TextBox();
         private readonly TextBox fromBox = new TextBox();
         private readonly TextBox smtpBox = new TextBox();
+        private readonly AntdUI.Button finish = new AntdUI.Button();
 
         public SetupFrm()
         {
@@ -31,7 +33,6 @@ namespace InventorySystem
             AutoScroll = true;
             BackColor = Color.White;
             Font = new Font("Segoe UI", 9F);
-            ClientSize = new Size(460, 530);
 
             var intro = new Label
             {
@@ -43,10 +44,9 @@ namespace InventorySystem
 
             AddField("Administrator username", userBox, 60, false);
             AddField("Password", passwordBox, 114, true);
-            AddField("Email for password reset (optional)", emailBox, 168, false);
 
-            var questionLabel = new Label { Text = "Security question", Location = new Point(20, 222), AutoSize = true };
-            questionCombo.Location = new Point(20, 242);
+            var questionLabel = new Label { Text = "Security question", Location = new Point(20, 168), AutoSize = true };
+            questionCombo.Location = new Point(20, 188);
             questionCombo.Size = new Size(420, 26);
             questionCombo.DropDownStyle = ComboBoxStyle.DropDownList;
             questionCombo.Items.AddRange(AppSettings.SecurityQuestions);
@@ -55,31 +55,68 @@ namespace InventorySystem
                 questionCombo.SelectedIndex = 0;
             }
 
-            AddField("Security answer", answerBox, 274, false);
-            AddField("SMTP host for OTP email (optional)", hostBox, 328, false);
-            AddField("SMTP from address (optional)", fromBox, 382, false);
-            AddField("SMTP password for OTP email (optional)", smtpBox, 436, true);
+            AddField("Security answer", answerBox, 232, false);
 
-            var finish = new AntdUI.Button
+            emailCheck.Text = "Enable password reset by email (optional)";
+            emailCheck.Location = new Point(20, 292);
+            emailCheck.Size = new Size(420, 24);
+            emailCheck.CheckedChanged += EmailCheck_CheckedChanged;
+
+            AddField("Your email address", emailBox, 330, false, true);
+            var emailHint = new Label
             {
-                Text = "Finish setup",
-                Location = new Point(310, 486),
-                Size = new Size(130, 30)
+                Text = "Ask your email provider or IT admin for the email server details\n(for example, smtp.gmail.com).",
+                Location = new Point(20, 380),
+                Size = new Size(420, 32),
+                ForeColor = Color.FromArgb(109, 119, 139),
+                Tag = "email"
             };
+            AddField("Email server address", hostBox, 420, false, true);
+            AddField("Send reset emails from", fromBox, 474, false, true);
+            AddField("Email password (optional)", smtpBox, 528, true, true);
+
+            finish.Text = "Finish setup";
+            finish.Size = new Size(130, 30);
             finish.Click += Finish_Click;
 
             Controls.Add(intro);
             Controls.Add(questionLabel);
             Controls.Add(questionCombo);
+            Controls.Add(emailCheck);
+            Controls.Add(emailHint);
             Controls.Add(finish);
+
+            EmailCheck_CheckedChanged(this, EventArgs.Empty);
         }
 
-        private void AddField(string caption, TextBox box, int top, bool password)
+        private void EmailCheck_CheckedChanged(object sender, EventArgs e)
         {
-            var label = new Label { Text = caption, Location = new Point(20, top - 6), AutoSize = true };
+            bool enabled = emailCheck.Checked;
+            foreach (Control control in Controls)
+            {
+                if (Equals(control.Tag, "email"))
+                {
+                    control.Visible = enabled;
+                }
+            }
+
+            finish.Location = new Point(310, enabled ? 586 : 332);
+            ClientSize = new Size(460, enabled ? 628 : 376);
+        }
+
+        private void AddField(string caption, TextBox box, int top, bool password, bool emailField = false)
+        {
+            var label = new Label
+            {
+                Text = caption,
+                Location = new Point(20, top - 6),
+                AutoSize = true,
+                Tag = emailField ? "email" : null
+            };
             box.Location = new Point(20, top + 16);
             box.Size = new Size(420, 26);
             box.UseSystemPasswordChar = password;
+            box.Tag = emailField ? "email" : null;
             Controls.Add(label);
             Controls.Add(box);
         }
@@ -97,16 +134,30 @@ namespace InventorySystem
                 return;
             }
 
-            string email = emailBox.Text.Trim();
-            string smtpHost = hostBox.Text.Trim();
-            string smtpFrom = fromBox.Text.Trim();
-            if ((email.Length > 0 || smtpBox.Text.Length > 0) &&
-                (smtpHost.Length == 0 || smtpFrom.Length == 0))
+            string email = string.Empty;
+            string smtpHost = string.Empty;
+            string smtpFrom = string.Empty;
+            string smtpPassword = string.Empty;
+
+            if (emailCheck.Checked)
             {
-                MessageBox.Show(this,
-                    "Enter the SMTP host and from address to enable email password reset.\nOtherwise leave email and SMTP password blank.",
-                    "Setup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
+                email = emailBox.Text.Trim();
+                smtpHost = hostBox.Text.Trim();
+                smtpFrom = fromBox.Text.Trim();
+                smtpPassword = smtpBox.Text;
+
+                if (email.Length == 0 || smtpHost.Length == 0)
+                {
+                    MessageBox.Show(this,
+                        "To turn on email password reset, enter your email address and email server details.\nOtherwise untick 'Enable password reset by email'.",
+                        "Setup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                if (smtpFrom.Length == 0)
+                {
+                    smtpFrom = email;
+                }
             }
 
             try
@@ -127,9 +178,9 @@ namespace InventorySystem
                 CryptoService.CreateHash(answer, out string answerHash, out string answerSalt);
                 CreateAdmin(username, password, email, question, answerHash, answerSalt);
 
-                if (smtpBox.Text.Length > 0)
+                if (smtpPassword.Length > 0)
                 {
-                    AppSettings.SaveSmtpPassword(smtpBox.Text);
+                    AppSettings.SaveSmtpPassword(smtpPassword);
                 }
 
                 WriteConfig(smtpHost, smtpFrom);

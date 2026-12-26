@@ -150,6 +150,7 @@
             this.lblForgotPassword.AccessibleRole = System.Windows.Forms.AccessibleRole.Link;
             this.lblForgotPassword.Text = "Forgot Password?";
             this.lblForgotPassword.LinkArea = new System.Windows.Forms.LinkArea(0, this.lblForgotPassword.Text.Length);
+            this.lblForgotPassword.Click += new System.EventHandler(this.lblForgotPassword_Click);
             this.lblForgotPassword.LinkClicked += new System.Windows.Forms.LinkLabelLinkClickedEventHandler(this.lblForgotPassword_LinkClicked);
             // 
             // LoginFrm
