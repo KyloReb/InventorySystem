@@ -35,7 +35,7 @@ namespace InventorySystem
             MaximizeBox = false;
             MinimizeBox = false;
             Font = new Font("Segoe UI", 9F);
-            ClientSize = new Size(460, 490);
+            ClientSize = new Size(460, 512);
             BackColor = Color.White;
 
             AddField("Username", userBox, 18);
@@ -72,11 +72,11 @@ namespace InventorySystem
             verifyAnswerButton.Click += VerifyAnswer_Click;
 
             AddField("New password", newPasswordBox, 332, true);
-            AddField("Confirm new password", confirmPasswordBox, 374, true);
+            AddField("Confirm new password", confirmPasswordBox, 396, true);
 
             resetButton.Text = "Set new password";
             resetButton.AccessibleName = "Set new password";
-            resetButton.Location = new Point(20, 438);
+            resetButton.Location = new Point(20, 460);
             resetButton.Size = new Size(160, 34);
             resetButton.Enabled = false;
             resetButton.Click += Reset_Click;
@@ -86,7 +86,7 @@ namespace InventorySystem
                 Text = "Cancel",
                 AccessibleName = "Cancel",
                 DialogResult = DialogResult.Cancel,
-                Location = new Point(200, 438),
+                Location = new Point(200, 460),
                 Size = new Size(110, 34)
             };
 
