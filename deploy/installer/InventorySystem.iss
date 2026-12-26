@@ -58,7 +58,7 @@ var
 begin
   if CurStep = ssPostInstall then
   begin
-    ConfigDir := ExpandConstant('{appdata}\InventorySystem');
+    ConfigDir := ExpandConstant('{userappdata}\InventorySystem');
     if not DirExists(ConfigDir) then
       CreateDir(ConfigDir);
     if WizardIsTaskSelected('removeuserdata') then
@@ -75,13 +75,13 @@ var
 begin
   if CurUninstallStep = usPostUninstall then
   begin
-    Marker := ExpandConstant('{appdata}\InventorySystem\.remove-userdata');
+    Marker := ExpandConstant('{userappdata}\InventorySystem\.remove-userdata');
     if FileExists(Marker) then
     begin
       if MsgBox('Also delete saved settings and the local InventoryManagement database? This cannot be undone.',
                 mbConfirmation, MB_YESNO) = IDYES then
       begin
-        Exec('cmd.exe', '/c rmdir /s /q "' + ExpandConstant('{appdata}\InventorySystem') + '"',
+        Exec('cmd.exe', '/c rmdir /s /q "' + ExpandConstant('{userappdata}\InventorySystem') + '"',
              '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
         Exec('sqllocaldb.exe', 'delete MSSQLLocalDB', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
       end;
